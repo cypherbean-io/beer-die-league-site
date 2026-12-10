@@ -340,7 +340,20 @@ contract the site relies on:
 {
 	admin off
 	log default {
-		exclude http.log.error          # handler errors can carry client addresses
+		# Handler errors, and other hosts' access logs (unfiltered), can carry client addresses.
+		exclude http.log.access http.log.error
+	}
+}
+
+(security_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
 	}
 }
 
@@ -357,22 +370,15 @@ contract the site relies on:
 			request>tls delete
 			request>uri regexp "\?.*$" ""
 			resp_headers delete
-			referer_origin regexp "^(https?://[^/?#]+).*$" "$1"
+			# matches any value: scheme and host of an http(s) Referer, else ""
+			referer_origin regexp "(?is)^(?:(https?://)(?:[^/?#,]*@)?([a-z0-9.:\[\]-]+))?.*$" "$1$2"
 		}
 	}
 
 	@unsafe not method GET HEAD
 	respond @unsafe 405
 
-	header {
-		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		Cross-Origin-Opener-Policy same-origin
-		Cross-Origin-Resource-Policy same-origin
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		-Server
-	}
+	import security_headers
 	@public not host localhost
 	header @public Strict-Transport-Security "max-age=31536000"   # no includeSubDomains, no preload
 	@assets path /assets/*
@@ -384,9 +390,17 @@ contract the site relies on:
 	file_server {
 		hide .*
 	}
-	handle_errors 404 {
-		rewrite * /404.html
-		file_server
+	handle_errors {
+		import security_headers
+		header Cache-Control "no-cache"
+		@notFound expression {err.status_code} == 404
+		handle @notFound {
+			rewrite * /404.html
+			file_server
+		}
+		handle {
+			respond "{err.status_code} {err.status_text}"
+		}
 	}
 }
 ```
@@ -395,6 +409,9 @@ contract the site relies on:
   Directory listing is off by default.
 - HSTS omits `includeSubDomains`, so this site's policy can never affect the app's
   subdomain or any other.
+- Removing `Server` makes Caddy defer the `header` block, and a deferred block never reaches
+  a response that `handle_errors` writes. So errors import the headers again, and override
+  any `Cache-Control` set before the error, so a missing asset is never cached as immutable.
 
 ### 3.9 Release (`npm run release -- --host <ssh-alias> [--rollback <sha>]`)
 
@@ -541,6 +558,8 @@ outside it.
   the client side, Accept-Language, Sec-CH-*), TLS details, all response headers, query
   strings, and the Referer path and query.
 - `http.log.error` is dropped entirely, because handler errors can carry client addresses.
+  So is the access log of a request for any other host (an IP address, a trailing-dot name),
+  which Caddy would otherwise write unfiltered to the default log.
 - Caveat: a visitor can type arbitrary text into a 404 path, and that path is logged.
   Accepted; the privacy page says paths are logged.
 

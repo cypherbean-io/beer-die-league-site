@@ -13,7 +13,8 @@
     "format": "prettier --write .",
     "typecheck": "tsc -p .",
     "stack": "docker compose -f compose.test.yaml",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run stack -- build && { npm run stack -- up -d --wait; status=$?; npm run stack -- down; exit $status; }"
+    "test:stack": "node scripts/stack.ts",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run stack -- build && { npm run stack -- up -d --wait && npm run test:stack; status=$?; npm run stack -- down; exit $status; }"
   },
   "dependencies": {
     "markdown-it": "^15.0.3"
