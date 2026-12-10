@@ -1,0 +1,36 @@
+# The test stack (SPEC §3.10), run by `npm run stack -- …`, which `npm run verify` uses. Its own
+# project, image tag, and loopback ports (8080 and 8443), so it never collides with production
+# or with the app's test stack on 80 and 443.
+name: beer-die-league-site-test
+
+services:
+  site:
+    build:
+      context: .
+      target: site
+      args:
+        SITE_ORIGIN: https://localhost:8443
+    image: beer-die-league-site-test/site
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    tmpfs: [/tmp]
+    # Lets Caddy, unprivileged and without capabilities, bind port 80 for its HTTPS redirect.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - '127.0.0.1:8080:80'
+      - '127.0.0.1:8443:8443'
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    # A request to the site itself, so it passes only once the certificate is in place.
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsSk -o /dev/null --connect-to ::127.0.0.1: "$$SITE_ORIGIN/"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,28 @@
+{
+  "name": "beer-die-league-site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "node src/build.ts",
+    "test": "node --test \"tests/*.test.ts\"",
+    "lint": "prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc -p .",
+    "stack": "docker compose -f compose.test.yaml",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run stack -- build && { npm run stack -- up -d --wait; status=$?; npm run stack -- down; exit $status; }"
+  },
+  "dependencies": {
+    "markdown-it": "^15.0.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.64.1",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3"
+  }
+}

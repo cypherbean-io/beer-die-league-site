@@ -14,28 +14,43 @@ web version of the app for users.
 
 | Task | Command |
 | --- | --- |
-| Install | `TODO` |
-| Dev server | `TODO` |
-| Test (all) | `TODO` |
-| Test (single file) | `TODO` |
-| Lint | `TODO` |
-| Typecheck | `TODO` |
-| Build | `TODO` |
+| Install | `npm install` (Node 26) |
+| Dev server | Not built yet: `npm run dev` (`scripts/dev.ts`, SPEC §3.10). Use `npm run build` and open `dist/`. |
+| Test (all) | `npm test` (unit and build tests: `node --test "tests/*.test.ts"`) |
+| Test (single file) | `node --test tests/<file>.test.ts` |
+| Lint | `npm run lint` (`prettier --check .`); fix with `npm run format` |
+| Typecheck | `npm run typecheck` (`tsc -p .`) |
+| Build | `npm run build` → `dist/`; `node src/build.ts --out <dir>` writes elsewhere |
+| Stack | `npm run stack -- up -d --build --wait`, then `npm run stack -- down` (Caddy on `https://localhost:8443`) |
+| Verify | `npm run verify`: typecheck, lint, test, then build the image and bring the test stack up until healthy, then down |
 
-Prefer running a single test file over the whole suite while iterating.
+Prefer running a single test file over the whole suite while iterating. `SPEC.md` is the
+design; §3.12 lists the delivery slices.
 
 ## Architecture
 
 <!-- Only what cannot be derived by reading the code: boundaries, invariants,
      and decisions with rationale. Not a directory listing. -->
 
-- TODO: module boundaries and what may depend on what
-- TODO: the one or two invariants that must never be violated
+- A static site: `src/build.ts` turns `site.config.ts` (validated by `src/config.ts`) into
+  pages (`src/pages/*` inside `src/layout.ts`), runs `src/check.ts` on them, and writes
+  `dist/`. Caddy serves `dist/` (`Dockerfile`, `Caddyfile`). No client JS, cookies, forms,
+  or third-party requests, ever.
+- **Invariant: all HTML goes through the `html` tagged template in `src/html.ts`.** It escapes every
+  interpolation; only `html` itself (and, from slice 2, `markdown.ts`) produces `SafeHtml`.
+  Never build markup by string concatenation.
+- **Invariant: the build is deterministic and fails closed.** No wall-clock time in output;
+  any `check.ts` problem fails the build and writes nothing.
+- `vendor/` is written only by `npm run sync`, never by hand (SPEC §3.6).
 
 ## Conventions
 
-- TODO: naming, error handling, module style — only where it differs from the
-  language default.
+- Node runs `.ts` directly (type stripping, `erasableSyntaxOnly`): no `enum`, `namespace`,
+  or constructor parameter properties, and relative imports end in `.ts`.
+- No ESLint, by decision (SPEC §3.11): strict `tsc` plus `prettier` are the checks.
+- Prettier's `embeddedLanguageFormatting` is off, so `html` templates are emitted exactly
+  as written.
+- Config errors start with the field name (`siteOrigin: …`, `SITE_ORIGIN: …`).
 
 ## Workflow
 
@@ -60,4 +75,9 @@ Prefer running a single test file over the whole suite while iterating.
 <!-- Append here whenever a correction has to be given twice. Over time this becomes
      the highest-signal part of the file. -->
 
-- TODO
+- `site.config.ts` rejects localhost origins. Dev and test builds set the non-secret
+  `SITE_ORIGIN` / `APP_ORIGIN` env vars instead; an empty value counts as unset.
+- The Docker `site` stage requires the `SITE_ORIGIN` build arg until release (slice 6)
+  supplies `config.siteOrigin` as its default.
+- `npm test` globs `tests/*.test.ts` only, so the stack tests planned for `tests/stack/`
+  stay out of it.
