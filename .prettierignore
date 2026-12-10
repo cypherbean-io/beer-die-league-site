@@ -5,3 +5,5 @@
 
 package-lock.json
 dist/
+# Written only by npm run sync, never formatted.
+vendor/

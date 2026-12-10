@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { html, SafeHtml } from '../src/html.ts';
+import { fromMarkdown, html, SafeHtml } from '../src/html.ts';
 
 const hostile = `<script>alert(1)</script>"'&`;
 const escaped = '&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&amp;';
@@ -47,4 +49,24 @@ for (const [what, value] of [
 
 test('SafeHtml cannot be constructed outside html`…`', () => {
   assert.throws(() => new SafeHtml('<script>alert(1)</script>'), TypeError);
+});
+
+test('fromMarkdown passes markdown-it’s output through untouched', () => {
+  assert.equal(
+    String(html`<div>${fromMarkdown('<p>a &amp; b</p>')}</div>`),
+    '<div><p>a &amp; b</p></div>',
+  );
+});
+
+test('only src/markdown.ts mints SafeHtml from raw markup, through fromMarkdown', async () => {
+  const root = join(import.meta.dirname, '..');
+  const callers: string[] = [];
+  for (const dir of ['src', 'scripts']) {
+    for (const file of await readdir(join(root, dir), { recursive: true })) {
+      if (!file.endsWith('.ts')) continue;
+      const path = `${dir}/${file}`;
+      if ((await readFile(join(root, path), 'utf8')).includes('fromMarkdown')) callers.push(path);
+    }
+  }
+  assert.deepEqual(callers.sort(), ['src/html.ts', 'src/markdown.ts']);
 });

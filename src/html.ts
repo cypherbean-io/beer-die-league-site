@@ -1,10 +1,14 @@
 // The XSS boundary (SPEC §3.5). Every value interpolated into html`…` is HTML-escaped unless it is
-// SafeHtml, and only html`…` creates SafeHtml. Escaping & < > " ' makes a value safe as text and
-// inside a quoted attribute alike. It does not make a URL safe to use in href or src.
+// SafeHtml, and only html`…` and fromMarkdown, which src/markdown.ts alone calls, create SafeHtml.
+// Escaping & < > " ' makes a value safe as text and inside a quoted attribute alike. It does not
+// make a URL safe to use in href or src.
 
 let minting = false;
 
-/** Markup that is safe to emit as is. Only html`…` creates it; `new SafeHtml` elsewhere throws. */
+/**
+ * Markup that is safe to emit as is. Only html`…` and fromMarkdown create it; `new SafeHtml`
+ * elsewhere throws.
+ */
 export class SafeHtml {
   readonly #markup: string;
 
@@ -32,6 +36,18 @@ export function html(strings: TemplateStringsArray, ...values: unknown[]): SafeH
   values.forEach((value, i) => {
     markup += render(value) + (strings[i + 1] ?? '');
   });
+  return mint(markup);
+}
+
+/**
+ * markdown-it's rendering of a vendored doc, as SafeHtml. Only src/markdown.ts may call this, and a
+ * test holds it to that: with `html: false`, markdown-it escapes all the source text it emits.
+ */
+export function fromMarkdown(markup: string): SafeHtml {
+  return mint(markup);
+}
+
+function mint(markup: string): SafeHtml {
   minting = true;
   try {
     return new SafeHtml(markup);
