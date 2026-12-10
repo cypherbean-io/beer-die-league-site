@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { sync } from '../scripts/sync.ts';
+import { defaultCheckout, sync } from '../scripts/sync.ts';
 
 const run = promisify(execFile);
 const root = join(import.meta.dirname, '..');
@@ -271,5 +271,12 @@ describe('a sync that is refused', () => {
       (err: { code?: unknown; stderr?: unknown }) =>
         err.code === 1 && typeof err.stderr === 'string' && err.stderr.includes('sha: '),
     );
+  });
+});
+
+describe('defaultCheckout', () => {
+  test('is a sibling clone named after the app repo', () => {
+    assert.equal(defaultCheckout('/src/beer-die-league-site'), '/src/beer-die-league');
+    assert.equal(APP_REPO.split('/').at(-1), 'beer-die-league');
   });
 });

@@ -1,6 +1,6 @@
 // Vendors the app's docs and fonts at a pinned commit (SPEC §3.6), the only way vendor/ changes:
 //
-//   npm run sync -- <sha> [--app-repo ../beer-die-league-web]
+//   npm run sync -- <sha> [--app-repo ../beer-die-league]
 //
 // The checkout's origin must be site.config.ts's appRepo, and the commit must be on its
 // origin/main, so docs from a fork or from unmerged work can't get in. Each file comes out of
@@ -47,6 +47,11 @@ export const MANIFEST: readonly ManifestEntry[] = [
   })),
   { path: `${FONTS}/OFL.txt`, dest: 'fonts/OFL.txt', maxBytes: 64 * KB, type: 'utf8' },
 ];
+
+/** Where `--app-repo` points by default: a sibling clone named after the app repo. */
+export function defaultCheckout(siteRoot: string): string {
+  return resolve(siteRoot, '..', 'beer-die-league');
+}
 
 export type SyncOptions = {
   /** The app commit: a full 40-character lowercase hex SHA. */
@@ -247,7 +252,8 @@ if (import.meta.main) {
     }
     const lock = await sync({
       sha: positionals[0]!,
-      checkout: resolve(values['app-repo'] ?? join(root, '..', 'beer-die-league-web')),
+      checkout:
+        values['app-repo'] === undefined ? defaultCheckout(root) : resolve(values['app-repo']),
       vendorDir: join(root, 'vendor'),
       appRepo: loadConfig({}).appRepo,
     });

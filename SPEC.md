@@ -5,7 +5,7 @@ Status: draft 2026-12-10
 ## 1. Problem
 
 The Beer Die League app (public repo `cypherbean-io/beer-die-league`, MIT, checked out
-locally as `../beer-die-league-web`) has no public front door.
+locally as `../beer-die-league`) has no public front door.
 
 - **Players and commissioners of the hosted league** have only the bare app origin and
   their invite links. A visitor who lands on the app sees a sign-in form with no context.
@@ -256,12 +256,12 @@ guide is for self-hosters.
   6. The `vendor/` files' SHA-256 values match `vendor/app.lock.json`, which catches hand
      edits.
 
-### 3.6 Sync (`npm run sync -- <sha> [--app-repo ../beer-die-league-web]`)
+### 3.6 Sync (`npm run sync -- <sha> [--app-repo ../beer-die-league]`)
 
 **Inputs**
 
 - `<sha>` must be a full 40-character hex commit.
-- `--app-repo` defaults to `../beer-die-league-web`.
+- `--app-repo` defaults to `../beer-die-league`.
 - The commit must be an ancestor of `origin/main` in that checkout. Docs from unmerged
   work are refused. Run `git fetch` there first.
 
@@ -293,7 +293,7 @@ guide is for self-hosters.
 - The screenshot alt text lives in the site's manifest next to each name, not in the app
   repo.
 
-### 3.7 App-repo prerequisite: screenshots (separate PR in `beer-die-league-web`)
+### 3.7 App-repo prerequisite: screenshots (separate PR in `beer-die-league`)
 
 This is done in the app repo, under its own workflow. Its `SPEC.md` (tracker v1, which the
 2026-12-09 audit found fully implemented) should be archived to `docs/specs/` first. The
@@ -685,7 +685,7 @@ Docs: following each cross-doc link lands on an element with the matching `id`.
 
 ## 6. Verification
 
-From a clean clone, with Docker running and `../beer-die-league-web` fetched:
+From a clean clone, with Docker running and `../beer-die-league` fetched:
 
 ```bash
 npm install \
@@ -703,7 +703,7 @@ It proves the site works when all of the following hold:
   pasted into the PR.
 
 To see whether the vendored docs are behind the app, run the same sync with
-`$(git -C ../beer-die-league-web rev-parse origin/main)` and read the diff.
+`$(git -C ../beer-die-league rev-parse origin/main)` and read the diff.
 
 After the first `npm run release -- --host <alias>`, check production by hand:
 
