@@ -1,0 +1,18 @@
+# Secrets never enter a build context, at any depth.
+**/.env
+**/.env.*
+**/secrets/
+**/*.pem
+**/*.key
+
+# Installed or built inside the image.
+**/node_modules/
+dist/
+
+# Not shipped in the image.
+.git/
+.github/
+.claude/
+docs/
+tests/
+e2e/

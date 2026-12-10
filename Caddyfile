@@ -1,0 +1,20 @@
+# Serves the static site in /srv (SPEC §3.8). The site address is SITE_ORIGIN, baked into the
+# image: a public domain gets its certificate over ACME, and the test stack's
+# https://localhost:8443 gets one from Caddy's own local CA. The security headers, the 404 page,
+# the method restriction, and the redacted access log come with the serving slice.
+{
+	admin off
+
+	# The container has no trust store to install that local CA into.
+	skip_install_trust
+
+	# No access log yet. Handler errors can carry client addresses, so they are dropped.
+	log default {
+		exclude http.log.error
+	}
+}
+
+{$SITE_ORIGIN} {
+	root * /srv
+	file_server
+}

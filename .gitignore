@@ -13,3 +13,7 @@ plans/
 *.pem
 *.key
 secrets/
+
+# --- Node ---
+node_modules/
+dist/
