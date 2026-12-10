@@ -84,12 +84,14 @@ describe('the access log', () => {
 
   test('records nothing that identifies the visitor: no address, header, query, or Referer path', async () => {
     const line = await requestAndReadLog('/index.html', '?email=a@b.c', VISITOR);
+    // Every header value but the Referer's, whose origin is logged; '/p' and '?' cover its rest.
+    const { referer: _, ...identifying } = VISITOR;
     const forbidden = [
       '10.1.2.3',
       'a@b.c',
       '?',
       '/p',
-      ...Object.values(VISITOR).filter((value) => !value.startsWith('https://ref.example')),
+      ...Object.values(identifying),
       'stack-test',
       'remote_ip',
       'remote_port',
