@@ -24,6 +24,12 @@ services:
     volumes:
       - caddy-data:/data
       - caddy-config:/config
+      # Probes for the stack tests (tests/stack/), mounted only here: dotfiles that file_server
+      # must hide, and a stylesheet and a font under /assets/, alongside any the build emits.
+      - ./tests/stack/fixtures/dotfile.txt:/srv/.hidden:ro
+      - ./tests/stack/fixtures/dotfile.txt:/srv/.git/config:ro
+      - ./tests/stack/fixtures/probe.css:/srv/assets/probe.css:ro
+      - ./vendor/fonts/Barlow-Regular.ttf:/srv/assets/probe.ttf:ro
     # A request to the site itself, so it passes only once the certificate is in place.
     healthcheck:
       test: ['CMD-SHELL', 'curl -fsSk -o /dev/null --connect-to ::127.0.0.1: "$$SITE_ORIGIN/"']

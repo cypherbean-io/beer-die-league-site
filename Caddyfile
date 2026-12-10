@@ -1,20 +1,94 @@
 # Serves the static site in /srv (SPEC §3.8). The site address is SITE_ORIGIN, baked into the
 # image: a public domain gets its certificate over ACME, and the test stack's
-# https://localhost:8443 gets one from Caddy's own local CA. The security headers, the 404 page,
-# the method restriction, and the redacted access log come with the serving slice.
+# https://localhost:8443 gets one from Caddy's own local CA.
 {
 	admin off
 
 	# The container has no trust store to install that local CA into.
 	skip_install_trust
 
-	# No access log yet. Handler errors can carry client addresses, so they are dropped.
+	# Handler errors can carry client addresses, so they are dropped. So is the access log of any
+	# request for another host (an IP address, a trailing dot, a scanner's guess), which Caddy
+	# would otherwise write here unfiltered. The site's own access log below is the only record
+	# of a request.
 	log default {
-		exclude http.log.error
+		exclude http.log.access http.log.error
+	}
+}
+
+# The security headers (SPEC §3.8). Removing Server makes Caddy defer the whole block until the
+# response is written, so it applies only to responses written inside the route that imports it.
+(security_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
 	}
 }
 
 {$SITE_ORIGIN} {
+	encode zstd gzip
+
+	# The redacted access log (SPEC §4.4): no client address, no request or response headers, no
+	# query string, and only the scheme and host of the Referer. Verified against
+	# caddy:2.11-alpine on 2026-12-10 by tests/stack/log.test.ts.
+	log_append referer_origin {http.request.header.Referer}
+	log {
+		output stdout
+		format filter {
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			# All of them: User-Agent, Cookie, Authorization, X-Forwarded-For, Accept-Language,
+			# Sec-CH-*.
+			request>headers delete
+			request>tls delete
+			request>uri regexp "\?.*$" ""
+			resp_headers delete
+			# Matches any value, so nothing it can't parse is kept: an http(s) Referer becomes its
+			# scheme and host, without userinfo; anything else becomes "". A repeated Referer
+			# arrives joined with commas, and only the first one's host is kept.
+			referer_origin regexp "(?is)^(?:(https?://)(?:[^/?#,]*@)?([a-z0-9.:\[\]-]+))?.*$" "$1$2"
+		}
+	}
+
+	@unsafe not method GET HEAD
+	respond @unsafe 405
+
+	import security_headers
+	# No includeSubDomains and no preload, so this site's policy never reaches the app's origin.
+	@public not host localhost
+	header @public Strict-Transport-Security "max-age=31536000"
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@pages not path /assets/*
+	header @pages Cache-Control "no-cache"
+
 	root * /srv
-	file_server
+	# Serves index.html for a directory, and redirects /docs/install to /docs/install/. Directory
+	# listing is off unless browse is set.
+	file_server {
+		hide .*
+	}
+
+	# An error skips the routes above, so it imports the security headers again. It keeps any
+	# header they set before the error, so it overrides /assets/*'s Cache-Control: a missing asset
+	# must not be cached for a year.
+	handle_errors {
+		import security_headers
+		header Cache-Control "no-cache"
+		@notFound expression {err.status_code} == 404
+		handle @notFound {
+			rewrite * /404.html
+			file_server
+		}
+		# Inside handle_errors, respond's status defaults to the error's.
+		handle {
+			respond "{err.status_code} {err.status_text}"
+		}
+	}
 }

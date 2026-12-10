@@ -1,0 +1,36 @@
+/*
+ * A stack test probe. compose.test.yaml mounts it as /srv/assets/probe.css so the stack tests can
+ * check an asset's caching and compression before the build emits assets of its own. It is longer
+ * than Caddy's 512-byte minimum for compressing a response.
+ */
+:root {
+  --probe-background: #0b0f14;
+  --probe-surface: #151b23;
+  --probe-text: #e6edf3;
+  --probe-muted: #8b949e;
+  --probe-accent: #c6f432;
+}
+
+body {
+  margin: 0;
+  background: var(--probe-background);
+  color: var(--probe-text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--probe-accent);
+}
+
+a:focus-visible {
+  outline: 3px solid var(--probe-accent);
+  outline-offset: 2px;
+}
+
+.probe-card {
+  background: var(--probe-surface);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  color: var(--probe-muted);
+}

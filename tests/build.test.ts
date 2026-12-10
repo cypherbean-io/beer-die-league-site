@@ -199,6 +199,17 @@ describe('the doc pages', () => {
   });
 });
 
+describe('the 404 page', () => {
+  test('is emitted as 404.html, with root-relative links to Home and to each doc page', async () => {
+    const notFound = page(await buildPages(), '404.html');
+    assert.match(notFound, /<h1>Page not found<\/h1>/);
+    assert.match(notFound, /<title>Page not found · Beer Die League<\/title>/);
+    for (const href of ['/', '/docs/user-guide/', '/docs/install/']) {
+      assert.ok(notFound.includes(`<a href="${href}">`), `no link to ${href}: ${notFound}`);
+    }
+  });
+});
+
 describe('builds that fail', () => {
   test('a cross-doc link to a heading that is gone fails the build, naming the page', async () => {
     const guide = DOCS['docs/user-guide.md'].replace('## Joining a league', '## Signing up');
@@ -260,6 +271,7 @@ describe('output', () => {
     await writeFile(join(out, 'stale.html'), 'from an earlier build');
     await build(validateConfig(raw, {}), await fixtureVendor(), out);
     assert.deepEqual([...(await readTree(out)).keys()].sort(), [
+      '404.html',
       'docs/install/index.html',
       'docs/user-guide/index.html',
       'index.html',

@@ -23,7 +23,8 @@ web version of the app for users.
 | Build | `npm run build` → `dist/`; `node src/build.ts --out <dir>` writes elsewhere |
 | Sync | `npm run sync -- <sha> [--app-repo ../beer-die-league]` rewrites `vendor/`; the SHA must be on the app checkout's `origin/main` |
 | Stack | `npm run stack -- up -d --build --wait`, then `npm run stack -- down` (Caddy on `https://localhost:8443`) |
-| Verify | `npm run verify`: typecheck, lint, test, then build the image and bring the test stack up until healthy, then down |
+| Test (stack) | `npm run test:stack` with the stack up (`scripts/stack.ts`: trusts Caddy's local CA, runs `tests/stack/*.test.ts`) |
+| Verify | `npm run verify`: typecheck, lint, test, then build the image, bring the test stack up, run `test:stack`, then down |
 
 Prefer running a single test file over the whole suite while iterating. `SPEC.md` is the
 design; §3.12 lists the delivery slices.
@@ -80,5 +81,8 @@ design; §3.12 lists the delivery slices.
   `SITE_ORIGIN` / `APP_ORIGIN` env vars instead; an empty value counts as unset.
 - The Docker `site` stage requires the `SITE_ORIGIN` build arg until release (slice 6)
   supplies `config.siteOrigin` as its default.
-- `npm test` globs `tests/*.test.ts` only, so the stack tests planned for `tests/stack/`
-  stay out of it.
+- `npm test` globs `tests/*.test.ts` only, so the stack tests in `tests/stack/` stay out of
+  it. They need the running stack, and `compose.test.yaml` mounts their probes (dotfiles,
+  and a stylesheet and font under `/srv/assets/`), which production never serves.
+- Caddy's `header` block that removes `Server` is deferred, so it never reaches responses
+  written by `handle_errors`. The Caddyfile imports the `security_headers` snippet there too.

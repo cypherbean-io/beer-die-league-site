@@ -10,6 +10,7 @@ import { ConfigError, loadConfig, type SiteConfig } from './config.ts';
 import { renderDoc } from './markdown.ts';
 import { DOCS, docPage } from './pages/doc.ts';
 import { landing } from './pages/landing.ts';
+import { notFound } from './pages/not-found.ts';
 
 /** The committed vendor/, which only `npm run sync` writes (SPEC §3.6). */
 export const VENDOR_DIR = join(import.meta.dirname, '..', 'vendor');
@@ -56,7 +57,10 @@ export async function readVendor(dir: string, appRepo: string): Promise<Vendor> 
  * has problems, it throws a BuildError listing every one.
  */
 export function renderSite(config: SiteConfig, vendor: Vendor): Map<string, string> {
-  const pages = new Map([['index.html', String(landing(config))]]);
+  const pages = new Map([
+    ['index.html', String(landing(config))],
+    ['404.html', String(notFound(config))],
+  ]);
   const problems: string[] = [];
   const context = { appRepo: config.appRepo, sha: vendor.lock.sha };
   for (const doc of DOCS) {

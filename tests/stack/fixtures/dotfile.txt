@@ -1,0 +1,2 @@
+A stack test probe. compose.test.yaml mounts it as /srv/.hidden and /srv/.git/config, and
+file_server must never serve it.
