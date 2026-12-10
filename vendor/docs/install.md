@@ -40,7 +40,7 @@ The server doesn't need Node: everything runs in containers.
 ### 1. Get the code
 
 ```bash
-git clone https://github.com/cypherbean-io/beer-die-league-web.git beer-die-league
+git clone https://github.com/cypherbean-io/beer-die-league.git
 cd beer-die-league
 ```
 

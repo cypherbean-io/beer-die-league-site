@@ -1,11 +1,11 @@
 {
   "appRepo": "https://github.com/cypherbean-io/beer-die-league",
-  "sha": "6f3d1add67c79b5a650e0f977ec171c57850de97",
-  "commitDate": "2026-12-10T09:54:20-06:00",
+  "sha": "902ebcec0a75bd110ba4ab1f92abd33af0d68237",
+  "commitDate": "2026-12-10T14:35:37-06:00",
   "files": {
     "docs/install.md": {
-      "sha256": "5a872ef2790bafdf967af5550c42935ca0c4d179b40e439aca5597615564308c",
-      "bytes": 17542
+      "sha256": "2e1b0e21328adc38e3f95a7b1d3b0a0c97113f95cda0ae2203a93fe5851705c3",
+      "bytes": 17522
     },
     "docs/user-guide.md": {
       "sha256": "180f91a1c6b56954e624a00b561ddf2bcffb23c08a02a4f31a5cfba0ac1663af",
