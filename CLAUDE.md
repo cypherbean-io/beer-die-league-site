@@ -21,6 +21,7 @@ web version of the app for users.
 | Lint | `npm run lint` (`prettier --check .`); fix with `npm run format` |
 | Typecheck | `npm run typecheck` (`tsc -p .`) |
 | Build | `npm run build` → `dist/`; `node src/build.ts --out <dir>` writes elsewhere |
+| Sync | `npm run sync -- <sha> [--app-repo ../beer-die-league-web]` rewrites `vendor/`; the SHA must be on the app checkout's `origin/main` |
 | Stack | `npm run stack -- up -d --build --wait`, then `npm run stack -- down` (Caddy on `https://localhost:8443`) |
 | Verify | `npm run verify`: typecheck, lint, test, then build the image and bring the test stack up until healthy, then down |
 
