@@ -8,6 +8,7 @@
   "scripts": {
     "build": "node src/build.ts",
     "sync": "node scripts/sync.ts",
+    "release": "node scripts/release.ts",
     "test": "node --test \"tests/*.test.ts\"",
     "lint": "prettier --check .",
     "format": "prettier --write .",
