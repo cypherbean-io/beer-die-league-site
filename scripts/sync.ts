@@ -1,4 +1,5 @@
-// Vendors the app's docs and fonts at a pinned commit (SPEC §3.6), the only way vendor/ changes:
+// Vendors the app's docs, fonts, and screenshots at a pinned commit (SPEC §3.6), the only way
+// vendor/ changes:
 //
 //   npm run sync -- <sha> [--app-repo ../beer-die-league]
 //
@@ -7,14 +8,15 @@
 // git's object store, never the working tree, through execFile with an argument array, and
 // nothing touches the network. Every file is checked against its size limit and type before
 // anything is written; then vendor/ is replaced in one rename, along with app.lock.json, which
-// the build checks the files against.
+// the build checks the files against, and which records each screenshot's width and height.
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
-import { LOCK_FILE, type AppLock } from '../src/check.ts';
+import { LOCK_FILE, type AppLock, type LockEntry } from '../src/check.ts';
 import { ConfigError, loadConfig } from '../src/config.ts';
+import { SCREENSHOTS } from '../src/content/landing.ts';
 
 export class SyncError extends Error {
   override name = 'SyncError';
@@ -26,16 +28,22 @@ type ManifestEntry = {
   /** Its path under vendor/. */
   dest: string;
   maxBytes: number;
-  type: 'utf8' | 'truetype';
+  type: 'utf8' | 'truetype' | 'png';
 };
 
 const KB = 1024;
+const MB = 1024 * KB;
 /** https://github.com/o/r, ssh://git@github.com/o/r, or git@github.com:o/r, with optional .git. */
 const GITHUB_REMOTE =
   /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([^/]+)\/([^/]+?)(?:\.git)?\/?$/i;
 const FONTS = 'apps/app/assets/fonts';
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** The files vendored from the app repo. A sync fails unless every one is there. */
+/**
+ * The files vendored from the app repo. A sync fails unless every one is there. The screenshots
+ * are the landing page's (SCREENSHOTS in src/content/landing.ts, which holds each one's alt text
+ * next to its name), so the page and the sync share one list.
+ */
 export const MANIFEST: readonly ManifestEntry[] = [
   { path: 'docs/user-guide.md', dest: 'docs/user-guide.md', maxBytes: 512 * KB, type: 'utf8' },
   { path: 'docs/install.md', dest: 'docs/install.md', maxBytes: 512 * KB, type: 'utf8' },
@@ -46,6 +54,12 @@ export const MANIFEST: readonly ManifestEntry[] = [
     type: 'truetype' as const,
   })),
   { path: `${FONTS}/OFL.txt`, dest: 'fonts/OFL.txt', maxBytes: 64 * KB, type: 'utf8' },
+  ...SCREENSHOTS.map(({ name }) => ({
+    path: `docs/screenshots/${name}.png`,
+    dest: `screenshots/${name}.png`,
+    maxBytes: 2 * MB,
+    type: 'png' as const,
+  })),
 ];
 
 /** Where `--app-repo` points by default: a sibling clone named after the app repo. */
@@ -115,19 +129,23 @@ export async function sync({ sha, checkout, vendorDir, appRepo }: SyncOptions): 
     await gitOk(checkout, ['log', '-1', '--no-show-signature', '--format=%cI', sha, '--']),
   ).trim();
   const files = new Map<string, Buffer>();
-  for (const entry of MANIFEST) files.set(entry.dest, await readEntry(checkout, sha, entry));
+  const entries = new Map<string, LockEntry>();
+  for (const entry of MANIFEST) {
+    const bytes = await readEntry(checkout, sha, entry);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    files.set(entry.dest, bytes);
+    entries.set(entry.dest, {
+      sha256,
+      bytes: bytes.length,
+      ...(entry.type === 'png' && pngSize(bytes)),
+    });
+  }
 
   const lock: AppLock = {
     appRepo,
     sha,
     commitDate,
-    files: Object.fromEntries(
-      [...files.keys()].sort().map((dest) => {
-        const bytes = files.get(dest)!;
-        const sha256 = createHash('sha256').update(bytes).digest('hex');
-        return [dest, { sha256, bytes: bytes.length }];
-      }),
-    ),
+    files: Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
   };
   await replaceVendor(vendorDir, files, lock);
   return lock;
@@ -154,8 +172,14 @@ async function readEntry(checkout: string, sha: string, entry: ManifestEntry): P
     } catch {
       throw new SyncError(`${entry.path}: is not valid UTF-8`);
     }
-  } else if (!isTrueType(bytes)) {
-    throw new SyncError(`${entry.path}: does not start with a TrueType signature`);
+  } else if (entry.type === 'truetype') {
+    if (!isTrueType(bytes)) {
+      throw new SyncError(`${entry.path}: does not start with a TrueType signature`);
+    }
+  } else if (!bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    throw new SyncError(`${entry.path}: does not start with a PNG signature`);
+  } else if (pngSize(bytes) === undefined) {
+    throw new SyncError(`${entry.path}: has no IHDR chunk with a width and height`);
   }
   return bytes;
 }
@@ -169,6 +193,18 @@ function githubRepo(url: string): string | undefined {
 /** `url` without any user:password@, so that an error never prints a credential. */
 function withoutUserinfo(url: string): string {
   return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, '$1');
+}
+
+/**
+ * A PNG's width and height, from the IHDR chunk that must come first after the signature: its
+ * length (13), its type, then each dimension as 4 bytes, which PNG limits to 1 through 2^31 - 1.
+ */
+function pngSize(bytes: Buffer): { width: number; height: number } | undefined {
+  if (bytes.length < 24 || bytes.readUInt32BE(8) !== 13) return undefined;
+  if (bytes.toString('latin1', 12, 16) !== 'IHDR') return undefined;
+  const [width, height] = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  const valid = (n: number) => n > 0 && n < 2 ** 31;
+  return valid(width) && valid(height) ? { width, height } : undefined;
 }
 
 function isTrueType(bytes: Buffer): boolean {

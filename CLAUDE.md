@@ -19,12 +19,13 @@ web version of the app for users.
 | Test (all) | `npm test` (unit and build tests: `node --test "tests/*.test.ts"`) |
 | Test (single file) | `node --test tests/<file>.test.ts` |
 | Lint | `npm run lint` (`prettier --check .`); fix with `npm run format` |
-| Typecheck | `npm run typecheck` (`tsc -p .`) |
+| Typecheck | `npm run typecheck` (`tsc -p .`, then `tsc -p e2e`, which adds the DOM types) |
 | Build | `npm run build` → `dist/`; `node src/build.ts --out <dir>` writes elsewhere |
 | Sync | `npm run sync -- <sha> [--app-repo ../beer-die-league]` rewrites `vendor/`; the SHA must be on the app checkout's `origin/main` |
 | Stack | `npm run stack -- up -d --build --wait`, then `npm run stack -- down` (Caddy on `https://localhost:8443`) |
 | Test (stack) | `npm run test:stack` with the stack up (`scripts/stack.ts`: trusts Caddy's local CA, runs `tests/stack/*.test.ts`) |
-| Verify | `npm run verify`: typecheck, lint, test, then build the image, bring the test stack up, run `test:stack`, then down |
+| E2E | `npm run e2e`: Playwright plus axe (`e2e/*.spec.ts`) in the stack's `e2e` service, at 390×844 and 1280×800; starts the site if it isn't up |
+| Verify | `npm run verify`: typecheck, lint, test, then build the image, bring the test stack up, run `test:stack` and `e2e`, then down |
 
 Prefer running a single test file over the whole suite while iterating. `SPEC.md` is the
 design; §3.12 lists the delivery slices.
@@ -81,8 +82,11 @@ design; §3.12 lists the delivery slices.
   `SITE_ORIGIN` / `APP_ORIGIN` env vars instead; an empty value counts as unset.
 - The Docker `site` stage requires the `SITE_ORIGIN` build arg until release (slice 6)
   supplies `config.siteOrigin` as its default.
-- `npm test` globs `tests/*.test.ts` only, so the stack tests in `tests/stack/` stay out of
-  it. They need the running stack, and `compose.test.yaml` mounts their probes (dotfiles,
-  and a stylesheet and font under `/srv/assets/`), which production never serves.
+- `npm test` globs `tests/*.test.ts` only, so the stack tests in `tests/stack/` and the E2E
+  specs in `e2e/` stay out of it: both need the running stack. `compose.test.yaml` mounts the
+  stack tests' probes (dotfiles, and a stylesheet and font under `/srv/assets/`), which
+  production never serves.
+- The E2E container mounts the checkout read-only and can't trust Caddy's local CA, so
+  `playwright.config.ts` ignores certificate errors and writes only to the container's `/tmp`.
 - Caddy's `header` block that removes `Server` is deferred, so it never reaches responses
   written by `handle_errors`. The Caddyfile imports the `security_headers` snippet there too.

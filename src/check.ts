@@ -1,15 +1,17 @@
 // Post-build checks (SPEC §3.5); any problem fails the build. A minimal tag scanner stands in for
 // an HTML parser, since the output is ours and well-formed. A tag or attribute value the scanner
-// can't read is itself a problem, so the checks fail closed. Implemented so far:
+// can't read is itself a problem, so the checks fail closed. Each page (*.html):
 //   1. every internal href (/… or #…) resolves to an emitted file, and its fragment, if any, to
 //      an id on that page; ids are unique on a page;
 //   2. lang="en", exactly one <h1>, a non-empty <title> unique across pages, a meta
 //      description, and a canonical link;
 //   3. no <script>, <iframe>, <form>, or <object>, and no on*= or style= attributes;
+//   4. every <img> has a non-empty alt, and a width and height in whole pixels;
 //   5. every resource URL (src, srcset, an href on anything but <a>, url() and @import in CSS)
 //      is same-origin;
 //   6. vendor/'s files match the SHA-256 values in vendor/app.lock.json (checkVendor).
-// Item 4 (images) comes with the pages slice.
+// SVG and XML can run script when opened, so they are held to 3 and 5 as well, and stylesheets to
+// 5. Any other file must be of a type that can't run script, or it is a problem too.
 import { createHash } from 'node:crypto';
 
 type Tag = {
@@ -41,30 +43,55 @@ const PROTOCOL_RELATIVE = /^[/\\]{2}/;
 const SITE_BASE = 'https://site.invalid/';
 const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'()\s]*))\s*\)/gi;
 const CSS_IMPORT = /@import\s+(?:"([^"]*)"|'([^']*)')/gi;
+/** A valid width or height for an <img>: a positive whole number of CSS pixels. */
+const PIXELS = /^[1-9][0-9]*$/;
+/** The markup types that the tag scanner reads, by extension: pages, then SVG and XML. */
+const MARKUP = new Set(['.html', '.svg', '.xml']);
+/** The types that the checks needn't read, since a browser never runs script from them. */
+const INERT = new Set(['.ttf', '.png', '.txt']);
 
 /**
  * Checks the site's output, given as each file's path under the output directory → its
- * contents: pages (*.html) and stylesheets (*.css), plus any other file, which only counts as a
- * link target. Returns the problems found, each starting with the file's path; an empty list
- * means the site passes.
+ * contents, as text or bytes. Pages (*.html) get every check; SVG and XML get items 3 and 5;
+ * stylesheets (*.css) get item 5; fonts, PNGs, and text files only count as link targets; and
+ * any other type of file is a problem. Returns the problems found, each starting with the file's
+ * path; an empty list means the site passes.
  */
-export function checkSite(files: ReadonlyMap<string, string>, siteOrigin: string): string[] {
+export function checkSite(
+  files: ReadonlyMap<string, string | Uint8Array>,
+  siteOrigin: string,
+): string[] {
   const problems: string[] = [];
+  const text = (content: string | Uint8Array) =>
+    typeof content === 'string' ? content : new TextDecoder().decode(content);
   const pages = new Map<string, Tag[]>();
   for (const [path, content] of files) {
-    if (path.endsWith('.html')) pages.set(path, scan(content));
+    if (extension(path) === '.html') pages.set(path, scan(text(content)));
   }
   const ids = new Map([...pages].map(([path, tags]) => [path, idsOf(tags)]));
   const titleOwners = new Map<string, string>();
 
   for (const [path, content] of files) {
     const report = (problem: string) => problems.push(`${path}: ${problem}`);
-    if (path.endsWith('.css')) checkStylesheet(content, siteOrigin, report);
-    const tags = pages.get(path);
-    if (tags === undefined) continue;
+    const type = extension(path);
+    if (type === '.css') {
+      checkStylesheet(text(content), siteOrigin, report);
+      continue;
+    }
+    if (!MARKUP.has(type)) {
+      if (!INERT.has(type)) {
+        report(
+          `is a type of file (${type || 'no extension'}) that the checks neither scan nor know ` +
+            'to be unable to run script',
+        );
+      }
+      continue;
+    }
+    const markup = text(content);
+    const tags = pages.get(path) ?? scan(markup);
     const find = (name: string) => tags.filter((tag) => tag.name === name);
 
-    if (tags.length !== (content.match(TAG_OPEN) ?? []).length) {
+    if (tags.length !== (markup.match(TAG_OPEN) ?? []).length) {
       report('has a malformed tag that the checks cannot read');
     }
     for (const tag of tags) {
@@ -72,51 +99,64 @@ export function checkSite(files: ReadonlyMap<string, string>, siteOrigin: string
       for (const attr of tag.repeated) report(`<${tag.name}> has more than one ${attr}= attribute`);
     }
 
-    // 1. Internal links, and the ids they point at.
-    const seen = new Set<string>();
-    for (const id of tags.flatMap((tag) => tag.attrs.get('id') ?? [])) {
-      if (seen.has(id)) report(`id ${JSON.stringify(id)} is used more than once`);
-      seen.add(id);
-    }
-    for (const tag of tags) {
-      const href = tag.attrs.get('href');
-      if (href !== undefined) checkHref(href, path, files, ids, report);
-    }
+    if (type === '.html') {
+      // 1. Internal links, and the ids they point at.
+      const seen = new Set<string>();
+      for (const id of tags.flatMap((tag) => tag.attrs.get('id') ?? [])) {
+        if (seen.has(id)) report(`id ${JSON.stringify(id)} is used more than once`);
+        seen.add(id);
+      }
+      for (const tag of tags) {
+        const href = tag.attrs.get('href');
+        if (href !== undefined) checkHref(href, path, files, ids, report);
+      }
 
-    // 2. Page structure.
-    if (find('html')[0]?.attrs.get('lang') !== 'en') report('<html> must have lang="en"');
-    const h1s = find('h1').length;
-    if (h1s !== 1) report(`must have exactly one <h1>, not ${h1s}`);
-    const title = titleText(content, find('title')[0]);
-    if (!title?.trim()) {
-      report('must have a non-empty <title>');
-    } else if (titleOwners.has(title)) {
-      report(`<title> ${JSON.stringify(title)} is also the title of ${titleOwners.get(title)}`);
-    } else {
-      titleOwners.set(title, path);
-    }
-    const metas = find('meta');
-    if (
-      !metas.some(
-        (tag) => tag.attrs.get('name') === 'description' && tag.attrs.get('content')?.trim(),
-      )
-    ) {
-      report('must have a meta description');
-    }
-    const links = find('link');
-    if (!links.some((tag) => tag.attrs.get('rel') === 'canonical' && tag.attrs.get('href'))) {
-      report('must have a canonical link');
+      // 2. Page structure.
+      if (find('html')[0]?.attrs.get('lang') !== 'en') report('<html> must have lang="en"');
+      const h1s = find('h1').length;
+      if (h1s !== 1) report(`must have exactly one <h1>, not ${h1s}`);
+      const title = titleText(markup, find('title')[0]);
+      if (!title?.trim()) {
+        report('must have a non-empty <title>');
+      } else if (titleOwners.has(title)) {
+        report(`<title> ${JSON.stringify(title)} is also the title of ${titleOwners.get(title)}`);
+      } else {
+        titleOwners.set(title, path);
+      }
+      const metas = find('meta');
+      if (
+        !metas.some(
+          (tag) => tag.attrs.get('name') === 'description' && tag.attrs.get('content')?.trim(),
+        )
+      ) {
+        report('must have a meta description');
+      }
+      const links = find('link');
+      if (!links.some((tag) => tag.attrs.get('rel') === 'canonical' && tag.attrs.get('href'))) {
+        report('must have a canonical link');
+      }
     }
 
     // 3. Nothing that runs script or needs 'unsafe-inline'.
     const forbidden = new Set(
-      [...content.matchAll(FORBIDDEN_ELEMENT)].map((match) => match[1]!.toLowerCase()),
+      [...markup.matchAll(FORBIDDEN_ELEMENT)].map((match) => match[1]!.toLowerCase()),
     );
     for (const element of forbidden) report(`must not contain <${element}>`);
     for (const tag of tags) {
       for (const attr of tag.attrs.keys()) {
         if (attr.startsWith('on') || attr === 'style') {
           report(`<${tag.name}> has a forbidden ${attr}= attribute`);
+        }
+      }
+    }
+
+    // 4. Images that say what they show, and keep their space while they load.
+    for (const tag of type === '.html' ? find('img') : []) {
+      const img = `<img> ${JSON.stringify(tag.attrs.get('src') ?? '')}`;
+      if (!tag.attrs.get('alt')?.trim()) report(`${img} must have a non-empty alt=`);
+      for (const attr of ['width', 'height']) {
+        if (!PIXELS.test(tag.attrs.get(attr) ?? '')) {
+          report(`${img} must have a ${attr}= of a whole number of pixels`);
         }
       }
     }
@@ -133,6 +173,11 @@ export function checkSite(files: ReadonlyMap<string, string>, siteOrigin: string
   return problems;
 }
 
+/** A file's extension, lowercased with its dot, such as .html; '' if it has none. */
+function extension(path: string): string {
+  return /\.[^./]+$/.exec(path)?.[0].toLowerCase() ?? '';
+}
+
 /**
  * 1. Checks one href on the page at `from`. An absolute URL must be https:, http:, or mailto:,
  * and whether it may leave the site is item 5's concern. Anything else must be internal, start
@@ -141,7 +186,7 @@ export function checkSite(files: ReadonlyMap<string, string>, siteOrigin: string
 function checkHref(
   href: string,
   from: string,
-  files: ReadonlyMap<string, string>,
+  files: ReadonlyMap<string, unknown>,
   ids: ReadonlyMap<string, ReadonlySet<string>>,
   report: (problem: string) => void,
 ): void {

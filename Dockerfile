@@ -8,7 +8,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY site.config.ts ./
 COPY src src
-# The app's docs and fonts, which the build checks against vendor/app.lock.json.
+COPY static static
+# The app's docs, fonts, and screenshots, which the build checks against vendor/app.lock.json.
 COPY vendor vendor
 # The dev and test origin overrides (SPEC §3.3), set only by compose.test.yaml. Node reads them
 # from the environment, where an empty value counts as unset.

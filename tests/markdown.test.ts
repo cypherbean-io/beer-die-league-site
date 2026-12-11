@@ -60,7 +60,7 @@ test('emits table alignment as a class, not a style attribute', () => {
 });
 
 test('reports an image that is not a synced screenshot', () => {
-  assertOneProblem('# Doc\n\n![Home](screenshots/home.png)\n', /screenshots\/home\.png/);
+  assertOneProblem('# Doc\n\n![Old](screenshots/retired.png)\n', /screenshots\/retired\.png/);
 });
 
 test('reports a remote image', () => {
