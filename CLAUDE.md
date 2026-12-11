@@ -15,7 +15,7 @@ web version of the app for users.
 | Task | Command |
 | --- | --- |
 | Install | `npm install` (Node 26) |
-| Dev server | Not built yet: `npm run dev` (`scripts/dev.ts`, SPEC §3.10). Use `npm run build` and open `dist/`. |
+| Dev server | `npm run dev` (`scripts/dev.ts`): builds, serves `dist/` at `http://127.0.0.1:4321`, and rebuilds on changes to `src/ static/ vendor/ site.config.ts`. No Caddy headers; reload by hand |
 | Test (all) | `npm test` (unit and build tests: `node --test "tests/*.test.ts"`) |
 | Test (single file) | `node --test tests/<file>.test.ts` |
 | Lint | `npm run lint` (`prettier --check .`); fix with `npm run format` |
