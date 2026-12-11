@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
@@ -20,12 +20,19 @@ type Response = { status: number; headers: IncomingHttpHeaders; body: string };
 
 /**
  * Sends one request to `server` and reads the whole response. Unlike fetch, it sends `path`
- * exactly as given, without resolving dot segments.
+ * exactly as given, without resolving dot segments. Its Host is 127.0.0.1:<port> unless
+ * `headers` gives another.
  */
-function send(server: Server, path: string, method = 'GET'): Promise<Response> {
+function send(
+  server: Server,
+  path: string,
+  method = 'GET',
+  headers: Record<string, string> = {},
+): Promise<Response> {
   const { port } = server.address() as AddressInfo;
   return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path, method, agent: false }, (res) => {
+    const options = { host: '127.0.0.1', port, path, method, headers, agent: false };
+    const req = request(options, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('error', reject);
@@ -39,6 +46,22 @@ function send(server: Server, path: string, method = 'GET'): Promise<Response> {
     });
     req.on('error', reject);
     req.end();
+  });
+}
+
+/**
+ * Writes `head`, a request exactly as given, to `server` over a raw socket, and returns the whole
+ * response once the server closes the connection, which `head` must ask it to.
+ */
+function sendRaw(server: Server, head: string): Promise<string> {
+  const { port } = server.address() as AddressInfo;
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1', () => socket.write(head));
+    let response = '';
+    socket.setEncoding('latin1');
+    socket.on('data', (chunk: string) => (response += chunk));
+    socket.on('error', reject);
+    socket.on('close', () => resolve(response));
   });
 }
 
@@ -156,6 +179,43 @@ describe('the dev server', () => {
       const response = await send(server, '/', method);
       assert.equal(response.status, 405);
       assert.equal(response.headers.allow, 'GET, HEAD');
+    });
+  }
+
+  test('serves a request for localhost at its port, as well as one for 127.0.0.1', async () => {
+    const { port } = server.address() as AddressInfo;
+    const response = await send(server, '/', 'GET', { Host: `localhost:${port}` });
+    assert.equal(response.status, 200);
+    assert.equal(response.body, HOME);
+  });
+
+  // A page whose domain is rebound to 127.0.0.1 (DNS rebinding) sends its own domain as the
+  // Host, and must not be able to read anything this serves.
+  for (const host of [
+    'attacker.example:<port>',
+    'attacker.example',
+    'localhost.attacker.example:<port>',
+    '127.0.0.1.attacker.example:<port>',
+    '127.0.0.1',
+    'localhost:1',
+  ]) {
+    test(`refuses a request whose Host is ${JSON.stringify(host)} with 400`, async () => {
+      const { port } = server.address() as AddressInfo;
+      const response = await send(server, '/', 'GET', { Host: host.replace('<port>', `${port}`) });
+      assert.equal(response.status, 400);
+      assert.ok(!response.body.includes(HOME), 'the body is not the page');
+    });
+  }
+
+  // http.request replaces an empty Host with its own, so these go over a raw socket.
+  for (const [what, head] of [
+    ['no Host, over HTTP/1.0', 'GET / HTTP/1.0\r\n\r\n'],
+    ['an empty Host', 'GET / HTTP/1.1\r\nHost: \r\nConnection: close\r\n\r\n'],
+  ]) {
+    test(`refuses a request with ${what} with 400`, async () => {
+      const response = await sendRaw(server, head!);
+      assert.match(response, /^HTTP\/1\.[01] 400 /);
+      assert.ok(!response.includes(HOME), 'the body is not the page');
     });
   }
 });

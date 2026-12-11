@@ -5,7 +5,8 @@
 //
 // Each build runs `node src/build.ts` in a fresh process, since this one's import cache would keep
 // serving the pages and config it first loaded. A build that fails writes nothing, so dist/ keeps
-// the last one that passed. Caddy's headers are tested in the stack, not here.
+// the last one that passed. It answers only requests whose Host is 127.0.0.1 or localhost at its
+// port, so a DNS-rebinding page can't read it. Caddy's headers are tested in the stack, not here.
 import { spawn } from 'node:child_process';
 import { statSync, watch, type FSWatcher, type Stats } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
@@ -74,6 +75,15 @@ export function createDevServer(dir: string): Server {
 }
 
 async function serve(root: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!isAddressedHere(req)) {
+    send(
+      res,
+      400,
+      { 'Content-Type': TEXT },
+      '400 Bad Request: Host must be 127.0.0.1 or localhost\n',
+    );
+    return;
+  }
   const head = req.method === 'HEAD';
   if (req.method !== 'GET' && !head) {
     send(res, 405, { Allow: 'GET, HEAD', 'Content-Type': TEXT }, '405 Method Not Allowed\n');
@@ -104,6 +114,17 @@ async function serve(root: string, req: IncomingMessage, res: ServerResponse): P
   }
   const type = TYPES[extname(found.file)] ?? 'application/octet-stream';
   send(res, 200, { 'Content-Type': type }, found.body, head);
+}
+
+/**
+ * Whether `req` names this server as 127.0.0.1 or localhost, at the port it came in on. A page on
+ * another domain whose name has been rebound to 127.0.0.1 (DNS rebinding) still sends that
+ * domain as its Host, so it can't read anything this serves.
+ */
+function isAddressedHere(req: IncomingMessage): boolean {
+  const port = req.socket.localPort;
+  const host = req.headers.host?.toLowerCase();
+  return port !== undefined && (host === `127.0.0.1:${port}` || host === `localhost:${port}`);
 }
 
 /** Answers with `body`, uncached so a reload always shows the latest build, and without it for HEAD. */
