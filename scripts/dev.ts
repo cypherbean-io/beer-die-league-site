@@ -125,12 +125,18 @@ function send(
 
 /**
  * What `path` names once every symlink in it is resolved, if that exists and is still inside
- * `root`. resolveTarget's check is on the path as written, which a symlink could lead out of.
+ * `root`. Every disk access a request can cause goes through here, so `path` is checked twice:
+ * as written, before the disk is touched, and once resolved, since a symlink could lead out.
  */
 async function locate(
   root: string,
   path: string,
 ): Promise<{ file: string; stats: Stats } | undefined> {
+  // resolveTarget has checked this already, but CodeQL (js/path-injection) only sees a check
+  // in this exact form, next to the disk access it guards. Keep '..' + sep a concatenation:
+  // CodeQL may not recognize a template literal here.
+  const written = relative(root, path);
+  if (written === '..' || written.startsWith('..' + sep) || isAbsolute(written)) return undefined;
   const [realRoot, file] = await Promise.all([ifExists(realpath(root)), ifExists(realpath(path))]);
   if (realRoot === undefined || file === undefined || !isInside(realRoot, file)) return undefined;
   const stats = await ifExists(stat(file));
