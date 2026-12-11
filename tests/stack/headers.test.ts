@@ -82,8 +82,8 @@ describe('caching', () => {
 });
 
 describe('paths', () => {
-  test('a doc page without its trailing slash redirects to it', async () => {
-    for (const path of ['/docs/user-guide', '/docs/install']) {
+  test('a page without its trailing slash redirects to it', async () => {
+    for (const path of PAGES.filter((page) => page !== '/').map((page) => page.slice(0, -1))) {
       const response = await request(path);
       assert.equal(response.status, 308, path);
       assert.equal(response.headers.location, `${path}/`, path);

@@ -3,7 +3,7 @@
 // links into text. On top of that, one core rule:
 // - gives every heading GitHub's id for it, so anchor links written for GitHub work here;
 // - turns table alignment into class="align-…", since the CSP blocks style attributes;
-// - rewrites each link through links.ts, and refuses every image.
+// - rewrites each link through links.ts, and refuses every image for now.
 // What the docs get wrong comes back as problems, which fail the build.
 import MarkdownIt, { type StateCore, type Token } from 'markdown-it';
 import { fromMarkdown, html, type SafeHtml } from './html.ts';
@@ -47,11 +47,11 @@ md.core.ruler.push('site_rules', (state: StateCore) => {
           if ('problem' in result) env.problems.push(result.problem);
           else child.attrSet('href', result.href);
         } else if (child.type === 'image') {
-          // Screenshots join the sync with the pages slice (SPEC §3.12); until then, none are
-          // synced, so no image is.
+          // SPEC §3.5 lets a doc show the synced screenshots. The docs show none yet, so until
+          // one does, every image is refused.
           env.problems.push(
-            `image ${JSON.stringify(child.attrGet('src'))}: a doc may show only synced ` +
-              'screenshots, and none are synced',
+            `image ${JSON.stringify(child.attrGet('src'))}: a doc may not show images yet, ` +
+              'not even a synced screenshot',
           );
         }
       }

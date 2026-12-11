@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { checkSite, checkVendor, type VendorCheck } from '../src/check.ts';
 
@@ -170,6 +172,108 @@ describe('1. internal links', () => {
   });
 });
 
+describe('4. images', () => {
+  /** The index page showing one <img> with `attrs`. */
+  const img = (attrs: string) => pageWith(`<img src="/assets/a.png" ${attrs}>`);
+
+  test('accepts an <img> with a non-empty alt, a width, and a height', () => {
+    const markup = img('alt="The Home screen" width="780" height="1688"');
+    assert.deepEqual(check({ 'index.html': markup }), []);
+  });
+
+  test('reports an <img> with no alt, naming its src', () => {
+    assertOneProblem(img('width="1" height="1"'), /<img> "\/assets\/a\.png".*alt/);
+  });
+
+  test('reports an <img> whose alt is empty or only whitespace', () => {
+    assertOneProblem(img('alt="" width="1" height="1"'), /alt/);
+    assertOneProblem(img('alt="  " width="1" height="1"'), /alt/);
+  });
+
+  test('reports an <img> with no width', () => {
+    assertOneProblem(img('alt="x" height="1"'), /width/);
+  });
+
+  test('reports an <img> with no height', () => {
+    assertOneProblem(img('alt="x" width="1"'), /height/);
+  });
+
+  test('reports a width or height that is not a positive whole number of pixels', () => {
+    assertOneProblem(img('alt="x" width="100%" height="1"'), /width/);
+    assertOneProblem(img('alt="x" width="1" height="0"'), /height/);
+    assertOneProblem(img('alt="x" width="1.5" height="1"'), /width/);
+  });
+
+  test('reports an <IMG> regardless of case', () => {
+    assertOneProblem(pageWith('<IMG SRC="/assets/a.png" WIDTH="1" HEIGHT="1">'), /alt/);
+  });
+});
+
+describe('files given as bytes', () => {
+  test('reads pages and stylesheets given as bytes, and takes other files only as link targets', () => {
+    const files = new Map<string, string | Uint8Array>([
+      ['index.html', Buffer.from(pageWith('<a href="/assets/a.ttf">Font</a>'))],
+      ['assets/site.css', Buffer.from('a { background: url("https://evil.example/p.png"); }')],
+      ['assets/a.ttf', new Uint8Array([0, 1, 0, 0])],
+    ]);
+    assert.deepEqual(checkSite(files, ORIGIN), [
+      'assets/site.css: url "https://evil.example/p.png" is not same-origin',
+    ]);
+  });
+});
+
+describe('emitted files other than pages and stylesheets', () => {
+  /** Checks a valid index.html alongside one more file, at `path`, holding `content`. */
+  const checkWith = (path: string, content: string | Uint8Array) =>
+    checkSite(
+      new Map([
+        ['index.html', page()],
+        [path, content],
+      ]),
+      ORIGIN,
+    );
+
+  test('accepts the site’s own favicon', async () => {
+    const favicon = await readFile(join(import.meta.dirname, '..', 'static/favicon.svg'), 'utf8');
+    assert.deepEqual(checkWith('favicon.svg', favicon), []);
+  });
+
+  test('reports a <script> or an on*= attribute in an SVG, which can run script when opened', () => {
+    assert.deepEqual(checkWith('favicon.svg', '<svg><script>alert(1)</script></svg>'), [
+      'favicon.svg: must not contain <script>',
+    ]);
+    const onload = checkWith('favicon.svg', '<svg onload="alert(1)"></svg>');
+    assert.equal(onload.length, 1, JSON.stringify(onload));
+    assert.match(onload[0]!, /^favicon\.svg: .*onload/);
+  });
+
+  test('reports a cross-origin resource in an SVG', () => {
+    const svg = '<svg><image href="https://evil.example/x.png"/></svg>';
+    const problems = checkWith('favicon.svg', svg);
+    assert.equal(problems.length, 1, JSON.stringify(problems));
+    assert.match(problems[0]!, /^favicon\.svg: .*evil\.example.*not same-origin/);
+  });
+
+  test('reports a <script> in an XML file', () => {
+    const xml = '<?xml version="1.0"?>\n<urlset><script>alert(1)</script></urlset>\n';
+    assert.deepEqual(checkWith('sitemap.xml', xml), ['sitemap.xml: must not contain <script>']);
+  });
+
+  test('accepts fonts, PNGs, and text files, which cannot run script', () => {
+    for (const path of ['assets/a.ttf', 'assets/a.png', 'robots.txt']) {
+      assert.deepEqual(checkWith(path, new Uint8Array([0, 1, 0, 0])), [], path);
+    }
+  });
+
+  test('reports a file of a type that the checks neither scan nor know to be inert', () => {
+    for (const path of ['assets/app.js', 'page.htm', 'feed.xhtml', 'LICENSE']) {
+      const problems = checkWith(path, 'alert(1)');
+      assert.equal(problems.length, 1, `${path}: ${JSON.stringify(problems)}`);
+      assert.match(problems[0]!, new RegExp(`^${path.replace('.', '\\.')}: .*type`));
+    }
+  });
+});
+
 describe('5. same-origin resources', () => {
   test('reports a cross-origin <link href>', () => {
     const stylesheet = '<link rel="stylesheet" href="https://cdn.example/site.css">';
@@ -182,18 +286,22 @@ describe('5. same-origin resources', () => {
     'data:image/png;base64,AAAA',
   ]) {
     test(`reports a cross-origin src: ${src}`, () => {
-      assertOneProblem(pageWith(`<img src="${src}" alt="x">`), /not same-origin/);
+      assertOneProblem(
+        pageWith(`<img src="${src}" alt="x" width="1" height="1">`),
+        /not same-origin/,
+      );
     });
   }
 
   test('reports a cross-origin srcset candidate', () => {
-    const img = '<img src="/a.png" srcset="/a.png 1x, https://evil.example/a.png 2x" alt="x">';
+    const img =
+      '<img src="/a.png" srcset="/a.png 1x, https://evil.example/a.png 2x" alt="x" width="1" height="1">';
     assertOneProblem(pageWith(img), /evil\.example/);
   });
 
   test('accepts an <a> that points off-site, and URLs on the site’s own origin', () => {
     const markup =
-      '<a href="https://elsewhere.example/">x</a><img src="https://example.com/a.png" alt="x">';
+      '<a href="https://elsewhere.example/">x</a><img src="https://example.com/a.png" alt="x" width="1" height="1">';
     assert.deepEqual(check({ 'index.html': pageWith(markup) }), []);
   });
 
@@ -203,16 +311,22 @@ describe('5. same-origin resources', () => {
   });
 
   test('reports a repeated attribute, which browsers read the first of', () => {
-    const img = '<img src="https://evil.example/p.png" src="/ok.png" alt="x">';
+    const img = '<img src="https://evil.example/p.png" src="/ok.png" alt="x" width="1" height="1">';
     assertOneProblem(pageWith(img), /more than one src/);
   });
 
   test('decodes character references before judging a URL', () => {
-    assertOneProblem(pageWith('<img src="&#x2F;&#x2F;evil.example/p.png" alt="x">'), /evil/);
+    assertOneProblem(
+      pageWith('<img src="&#x2F;&#x2F;evil.example/p.png" alt="x" width="1" height="1">'),
+      /evil/,
+    );
   });
 
   test('reports an attribute value with a character reference it cannot read', () => {
-    assertOneProblem(pageWith('<img src="&sol;&sol;evil.example/p.png" alt="x">'), /cannot read/);
+    assertOneProblem(
+      pageWith('<img src="&sol;&sol;evil.example/p.png" alt="x" width="1" height="1">'),
+      /cannot read/,
+    );
   });
 
   test('reports a cross-origin url() in a stylesheet', () => {

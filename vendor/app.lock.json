@@ -1,7 +1,7 @@
 {
   "appRepo": "https://github.com/cypherbean-io/beer-die-league",
-  "sha": "902ebcec0a75bd110ba4ab1f92abd33af0d68237",
-  "commitDate": "2026-12-10T14:35:37-06:00",
+  "sha": "2e41209ad654cb574f364b954f966b9f261bb07f",
+  "commitDate": "2026-12-10T19:20:13-06:00",
   "files": {
     "docs/install.md": {
       "sha256": "2e1b0e21328adc38e3f95a7b1d3b0a0c97113f95cda0ae2203a93fe5851705c3",
@@ -26,6 +26,30 @@
     "fonts/OFL.txt": {
       "sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
       "bytes": 4377
+    },
+    "screenshots/game.png": {
+      "sha256": "4b38199d24391669f0f7bd19ed17de329e54c3da703a245f0a4d41d569a36700",
+      "bytes": 95822,
+      "width": 780,
+      "height": 1688
+    },
+    "screenshots/home.png": {
+      "sha256": "cc5ea50afd8eb964abf2d41d7c78987746e76bc0ada0b57397c7dccb83b04e0d",
+      "bytes": 76665,
+      "width": 780,
+      "height": 1688
+    },
+    "screenshots/inbox.png": {
+      "sha256": "7e5306481ce49f172545832f88cb4b4fb6d7683181e3f4b6ae3e6c7b07cb47c0",
+      "bytes": 104638,
+      "width": 780,
+      "height": 1688
+    },
+    "screenshots/record-game.png": {
+      "sha256": "6b0e62a90876a53094effb8aa7028ace9e86b064c19c6bcba8c80e04e116307a",
+      "bytes": 110099,
+      "width": 780,
+      "height": 1688
     }
   }
 }

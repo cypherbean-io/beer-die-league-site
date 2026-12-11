@@ -3,13 +3,18 @@
 # or with the app's test stack on 80 and 443.
 name: beer-die-league-site-test
 
+# The dev and test origin overrides (SPEC §3.3), which the image is built with and the E2E suite
+# expects. APP_ORIGIN is never served here: the suite only checks that Sign in links to it.
+x-origins: &origins
+  SITE_ORIGIN: https://localhost:8443
+  APP_ORIGIN: https://app.localhost
+
 services:
   site:
     build:
       context: .
       target: site
-      args:
-        SITE_ORIGIN: https://localhost:8443
+      args: *origins
     image: beer-die-league-site-test/site
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
@@ -36,6 +41,36 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # The Playwright and axe suite (SPEC §5.4), run by `npm run e2e` once the site is healthy. It
+  # shares the site container's network, so https://localhost:8443 is Caddy, as SITE_ORIGIN says.
+  # Only what the suite needs is mounted, read-only; nothing it writes leaves the container.
+  e2e:
+    profiles: [e2e]
+    image: mcr.microsoft.com/playwright:v1.64.1-noble
+    network_mode: service:site
+    depends_on:
+      site:
+        condition: service_healthy
+    init: true
+    shm_size: 1gb
+    user: pwuser
+    # Hardened like site: Playwright runs Chromium without its own sandbox, which needs neither.
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    tmpfs: [/tmp]
+    working_dir: /repo
+    environment:
+      <<: *origins
+      CI: '1'
+      HOME: /tmp
+    volumes:
+      - ./package.json:/repo/package.json:ro
+      - ./playwright.config.ts:/repo/playwright.config.ts:ro
+      - ./e2e:/repo/e2e:ro
+      - ./node_modules:/repo/node_modules:ro
+    command: [node, node_modules/@playwright/test/cli.js, test]
 
 volumes:
   caddy-data:

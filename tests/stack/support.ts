@@ -12,7 +12,7 @@ export const ORIGIN = 'https://localhost:8443';
 export const HTTP_ORIGIN = 'http://localhost:8080';
 
 /** The site's pages. The 404 page is served for any path that has no file. */
-export const PAGES = ['/', '/docs/user-guide/', '/docs/install/'];
+export const PAGES = ['/', '/host/', '/docs/', '/docs/user-guide/', '/docs/install/', '/privacy/'];
 
 /** The headers every response carries (SPEC §3.8), with their exact values. */
 export const SECURITY_HEADERS = {

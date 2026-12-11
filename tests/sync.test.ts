@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { promisify } from 'node:util';
+import { crc32 } from 'node:zlib';
 import { defaultCheckout, sync } from '../scripts/sync.ts';
+import { SCREENSHOTS } from '../src/content/landing.ts';
 
 const run = promisify(execFile);
 const root = join(import.meta.dirname, '..');
@@ -52,6 +54,25 @@ async function git(checkout: string, ...args: string[]): Promise<string> {
 
 const TTF = Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.from('glyph data')]);
 
+/** A PNG's signature and its IHDR chunk, which is all of a PNG that the sync reads. */
+function png(width: number, height: number): Buffer {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const chunk = Buffer.alloc(4 + 13);
+  chunk.write('IHDR', 0, 'latin1');
+  chunk.writeUInt32BE(width, 4);
+  chunk.writeUInt32BE(height, 8);
+  chunk.set([8, 2, 0, 0, 0], 12); // 8-bit RGB, no interlace
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(13);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(chunk));
+  return Buffer.concat([signature, length, chunk, crc]);
+}
+
+const PNG = png(780, 1688);
+/** Each screenshot the manifest names, as its path in the app repo. */
+const SCREENSHOT_PATHS = SCREENSHOTS.map(({ name }) => `docs/screenshots/${name}.png`);
+
 /** The app repo files that the manifest names. */
 const APP_FILES: Record<string, string | Buffer> = {
   'docs/user-guide.md': '# User guide\n',
@@ -60,6 +81,7 @@ const APP_FILES: Record<string, string | Buffer> = {
   'apps/app/assets/fonts/Barlow-SemiBold.ttf': TTF,
   'apps/app/assets/fonts/BarlowCondensed-Bold.ttf': TTF,
   'apps/app/assets/fonts/OFL.txt': 'SIL Open Font License\n',
+  ...Object.fromEntries(SCREENSHOT_PATHS.map((path) => [path, PNG])),
 };
 
 async function writeFiles(dir: string, files: Record<string, string | Buffer>) {
@@ -117,6 +139,7 @@ describe('a sync that succeeds', () => {
     await sync({ sha, checkout, vendorDir: vendor, appRepo: APP_REPO });
 
     const tree = await readTree(vendor);
+    const screenshots = SCREENSHOTS.map(({ name }) => `screenshots/${name}.png`).sort();
     assert.deepEqual([...tree.keys()].sort(), [
       'app.lock.json',
       'docs/install.md',
@@ -125,8 +148,10 @@ describe('a sync that succeeds', () => {
       'fonts/Barlow-SemiBold.ttf',
       'fonts/BarlowCondensed-Bold.ttf',
       'fonts/OFL.txt',
+      ...screenshots,
     ]);
     assert.deepEqual(tree.get('fonts/Barlow-Regular.ttf'), TTF);
+    assert.deepEqual(tree.get(screenshots[0]!), PNG);
     assert.deepEqual(JSON.parse(tree.get('app.lock.json')!.toString()), {
       appRepo: APP_REPO,
       sha,
@@ -138,8 +163,36 @@ describe('a sync that succeeds', () => {
         'fonts/Barlow-SemiBold.ttf': { sha256: sha256(TTF), bytes: TTF.length },
         'fonts/BarlowCondensed-Bold.ttf': { sha256: sha256(TTF), bytes: TTF.length },
         'fonts/OFL.txt': { sha256: sha256('SIL Open Font License\n'), bytes: 22 },
+        ...Object.fromEntries(
+          screenshots.map((dest) => [
+            dest,
+            { sha256: sha256(PNG), bytes: PNG.length, width: 780, height: 1688 },
+          ]),
+        ),
       },
     });
+  });
+
+  test('records each screenshot’s width and height from its PNG header', async () => {
+    const [first, second] = SCREENSHOT_PATHS;
+    const { checkout, sha } = await appRepo({
+      ...APP_FILES,
+      [first!]: png(390, 844),
+      [second!]: png(1, 2),
+    });
+    const lock = await sync({ sha, checkout, vendorDir: await vendorDir(), appRepo: APP_REPO });
+    const size = (path: string) => {
+      const entry = lock.files[path.replace(/^docs\//, '')];
+      return { width: entry?.width, height: entry?.height };
+    };
+    assert.deepEqual(size(first!), { width: 390, height: 844 });
+    assert.deepEqual(size(second!), { width: 1, height: 2 });
+  });
+
+  test('records no width or height for a file that is not a screenshot', async () => {
+    const { checkout, sha } = await appRepo();
+    const lock = await sync({ sha, checkout, vendorDir: await vendorDir(), appRepo: APP_REPO });
+    assert.deepEqual(Object.keys(lock.files['fonts/Barlow-Regular.ttf']!), ['sha256', 'bytes']);
   });
 
   test('takes commitDate from the commit, not the clock', async () => {
@@ -246,6 +299,33 @@ describe('a sync that is refused', () => {
   test('a font without the TrueType signature fails the sync', async () => {
     const fake = { ...APP_FILES, 'apps/app/assets/fonts/Barlow-Regular.ttf': '<svg></svg>' };
     await assertSyncFails(await appRepo(fake), /Barlow-Regular\.ttf.*TrueType/);
+  });
+
+  test('a screenshot without the PNG signature fails the sync', async () => {
+    const [first] = SCREENSHOT_PATHS;
+    const fake = { ...APP_FILES, [first!]: Buffer.from('GIF89a, not a PNG at all') };
+    await assertSyncFails(await appRepo(fake), new RegExp(`${first}.*PNG signature`));
+  });
+
+  test('a screenshot whose IHDR chunk is missing or truncated fails the sync', async () => {
+    const [first] = SCREENSHOT_PATHS;
+    for (const broken of [PNG.subarray(0, 8), PNG.subarray(0, 20)]) {
+      await assertSyncFails(await appRepo({ ...APP_FILES, [first!]: broken }), /IHDR/);
+    }
+  });
+
+  test('a screenshot with a zero width or height fails the sync', async () => {
+    const [first] = SCREENSHOT_PATHS;
+    await assertSyncFails(await appRepo({ ...APP_FILES, [first!]: png(0, 844) }), /IHDR/);
+  });
+
+  test('a screenshot over 2 MB fails the sync', async () => {
+    const [first] = SCREENSHOT_PATHS;
+    const huge = Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024 - PNG.length + 1)]);
+    await assertSyncFails(
+      await appRepo({ ...APP_FILES, [first!]: huge }),
+      new RegExp(`${first}.*over its limit of 2097152`),
+    );
   });
 
   test('a doc that is not valid UTF-8 fails the sync', async () => {

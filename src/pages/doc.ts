@@ -1,9 +1,8 @@
 // The doc pages, /docs/user-guide/ and /docs/install/ (SPEC §3.4): a vendored doc, rendered, under
 // a banner naming the app commit it came from.
 import type { AppLock } from '../check.ts';
-import type { SiteConfig } from '../config.ts';
 import { html, type SafeHtml } from '../html.ts';
-import { layout } from '../layout.ts';
+import { layout, type Site } from '../layout.ts';
 import type { RenderedDoc } from '../markdown.ts';
 
 export type DocSource = {
@@ -38,18 +37,18 @@ export const DOCS: readonly DocSource[] = [
 ];
 
 export function docPage(
-  config: SiteConfig,
+  site: Site,
   lock: AppLock,
   doc: DocSource,
   rendered: RenderedDoc,
 ): SafeHtml {
   // The commit date as the committer recorded it, so it never depends on the build's time zone.
   const commit = html`<code>${lock.sha.slice(0, 7)}</code> (${lock.commitDate.slice(0, 10)})`;
-  const latest = `${config.appRepo}/blob/main/${doc.source}`;
+  const latest = `${site.config.appRepo}/blob/main/${doc.source}`;
   const newer =
     doc.newerVersionNote &&
     html` If you’re running a newer version, the <a href="${latest}">copy in the repository</a> is authoritative.`;
-  return layout(config, {
+  return layout(site, {
     path: doc.path,
     title: `${rendered.title} · Beer Die League`,
     description: doc.description,

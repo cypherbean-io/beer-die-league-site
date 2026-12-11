@@ -16,5 +16,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["site.config.ts", "src", "scripts", "tests", "e2e"]
+  "include": ["site.config.ts", "src", "scripts", "tests"]
 }

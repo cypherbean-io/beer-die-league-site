@@ -1,0 +1,514 @@
+/*
+ * The site's one stylesheet (SPEC §3.4): dark only, mobile-first, and with no animation.
+ *
+ * The colour, spacing, and radius tokens are copied by hand from the app's "Night Game" theme,
+ * apps/app/src/theme.ts at 2e41209ad654cb574f364b954f966b9f261bb07f. Copy them again from there
+ * when the theme changes.
+ *
+ * Each @font-face src names a font under vendor/. The build rewrites it to that font's
+ * fingerprinted asset (src/assets.ts), and fails the build on any other URL, even one in a
+ * comment. The CSP blocks style attributes, so every style is here.
+ */
+
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/Barlow-Regular.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('fonts/Barlow-SemiBold.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/BarlowCondensed-Bold.ttf') format('truetype');
+}
+
+:root {
+  color-scheme: dark;
+
+  /* theme.ts: colors */
+  --bg: #0b0d10;
+  --surface: #15181d;
+  --raised: #1d2127;
+  --border: #262b33;
+  --divider: #22262d;
+  --border-strong: #6b7380;
+  --text: #f2f4f7;
+  --muted: #9aa3af;
+  --accent: #c6f432;
+  --on-accent: #0b0d10;
+  --danger: #ff7a70;
+  --notice: #7ee2a8;
+  --loser: #6b7380;
+
+  /* theme.ts: space */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 20px;
+  --space-xxl: 24px;
+
+  /* theme.ts: radius */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* The site's own. */
+  --body: 'Barlow', system-ui, sans-serif;
+  --display: 'Barlow Condensed', 'Barlow', system-ui, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --measure: 46rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--body);
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: 1.0625rem;
+  /* A long URL or command wraps rather than widening the page. */
+  overflow-wrap: break-word;
+}
+
+.site-header,
+main,
+.site-footer {
+  max-width: var(--measure);
+  margin-inline: auto;
+  padding-inline: var(--space-lg);
+}
+
+/* Links and focus */
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The skip link's target, which isn't itself a control. */
+main:focus {
+  outline: none;
+}
+
+.skip {
+  position: absolute;
+  top: var(--space-sm);
+  left: var(--space-lg);
+  z-index: 1;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* Header and footer */
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  padding-block: var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block: var(--space-xs);
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.wordmark .mark {
+  flex: none;
+  color: var(--accent);
+}
+
+.site-header ul,
+.site-footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-header nav a {
+  display: inline-block;
+  padding-block: var(--space-sm);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.site-header nav a:hover,
+.site-header nav a[aria-current='page'] {
+  color: var(--accent);
+}
+
+.site-header nav .sign-in {
+  padding-inline: var(--space-md);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.site-header nav .sign-in:hover {
+  background: var(--text);
+  color: var(--on-accent);
+}
+
+.site-footer {
+  margin-top: 4rem;
+  padding-block: var(--space-xxl) 3rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.site-footer a {
+  display: inline-block;
+  padding-block: var(--space-xs);
+  color: var(--text);
+}
+
+.notice {
+  max-width: 40rem;
+  margin-block: var(--space-lg) 0;
+}
+
+/* Text */
+
+main {
+  padding-block: var(--space-sm) var(--space-xl);
+}
+
+h1,
+h2,
+h3 {
+  margin-block: 1.5em 0.5em;
+  font-family: var(--display);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+}
+
+h1 {
+  margin-top: var(--space-xl);
+  font-size: 2.75rem;
+}
+
+h2 {
+  font-size: 1.75rem;
+}
+
+h3 {
+  font-size: 1.3rem;
+}
+
+h4,
+h5,
+h6 {
+  margin-block: 1.25em 0.5em;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+p,
+ul,
+ol,
+pre,
+table,
+blockquote {
+  margin-block: 0 1em;
+}
+
+strong,
+b,
+th {
+  font-weight: 600;
+}
+
+.lede {
+  font-size: 1.25rem;
+}
+
+code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--raised);
+  font-family: var(--mono);
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+/* Long lines wrap: a box that scrolls would have to be reachable by keyboard. */
+pre {
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.875rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+th,
+td {
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--divider);
+  text-align: left;
+  vertical-align: top;
+  /* Not anywhere, which would let a column shrink to one letter: long code still breaks. */
+  overflow-wrap: break-word;
+}
+
+th {
+  border-bottom-color: var(--border-strong);
+}
+
+/* markdown.ts turns a table's column alignment into these, since the CSP blocks style=. */
+.align-left {
+  text-align: left;
+}
+
+.align-center {
+  text-align: center;
+}
+
+.align-right {
+  text-align: right;
+}
+
+blockquote {
+  padding-left: var(--space-lg);
+  border-left: 3px solid var(--border-strong);
+  color: var(--muted);
+}
+
+hr {
+  margin-block: 2em;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+.doc-source {
+  padding-left: var(--space-md);
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* Cards and buttons */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--space-lg);
+  margin-block: var(--space-xxl);
+}
+
+.card {
+  padding: var(--space-xl);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.card h2 {
+  margin-top: 0;
+}
+
+.card > :last-child {
+  margin-bottom: 0;
+}
+
+.button {
+  display: inline-block;
+  padding: var(--space-md) var(--space-xl);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button:hover {
+  background: transparent;
+  color: var(--accent);
+}
+
+.button.secondary {
+  background: transparent;
+  color: var(--accent);
+}
+
+.button.secondary:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+
+/* The landing page */
+
+.steps,
+.shots,
+.features {
+  display: grid;
+  gap: var(--space-lg);
+  padding: 0;
+  list-style: none;
+}
+
+.steps {
+  counter-reset: step;
+}
+
+.steps li {
+  padding: var(--space-lg) var(--space-xl);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  counter-increment: step;
+}
+
+.steps h3 {
+  margin: 0 0 var(--space-xs);
+}
+
+.steps h3::before {
+  content: counter(step) '. ';
+  color: var(--accent);
+}
+
+.steps p {
+  margin: 0;
+}
+
+.shots {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.shots figure {
+  margin: 0;
+}
+
+.shots img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.shots figcaption {
+  margin-top: var(--space-sm);
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.features li {
+  padding-top: var(--space-md);
+  border-top: 2px solid var(--border);
+}
+
+.features h3 {
+  margin: 0 0 var(--space-xs);
+}
+
+.features p {
+  margin: 0 0 var(--space-sm);
+}
+
+@media (min-width: 40rem) {
+  h1 {
+    font-size: 3.5rem;
+  }
+
+  .steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .shots {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .features {
+    grid-template-columns: repeat(2, 1fr);
+    column-gap: var(--space-xxl);
+  }
+}
