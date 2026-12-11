@@ -15,7 +15,7 @@ web version of the app for users.
 | Task | Command |
 | --- | --- |
 | Install | `npm install` (Node 26) |
-| Dev server | Not built yet: `npm run dev` (`scripts/dev.ts`, SPEC §3.10). Use `npm run build` and open `dist/`. |
+| Dev server | `npm run dev` (`scripts/dev.ts`): builds, serves `dist/` at `http://127.0.0.1:4321`, and rebuilds on changes to `src/ static/ vendor/ site.config.ts`. No Caddy headers; reload by hand |
 | Test (all) | `npm test` (unit and build tests: `node --test "tests/*.test.ts"`) |
 | Test (single file) | `node --test tests/<file>.test.ts` |
 | Lint | `npm run lint` (`prettier --check .`); fix with `npm run format` |
@@ -28,8 +28,9 @@ web version of the app for users.
 | E2E | `npm run e2e`: Playwright plus axe (`e2e/*.spec.ts`) in the stack's `e2e` service, at 390×844 and 1280×800; starts the site if it isn't up |
 | Verify | `npm run verify`: typecheck, lint, test, then build the image, bring the test stack up, run `test:stack` and `e2e`, then down |
 
-Prefer running a single test file over the whole suite while iterating. `SPEC.md` is the
-design; §3.12 lists the delivery slices.
+Prefer running a single test file over the whole suite while iterating. The v1 design is
+archived at `docs/specs/0001-promo-site-v1.md`; the `SPEC §…` references in code comments
+point to it. A new `SPEC.md` at the root holds only work in flight (`docs/specs/README.md`).
 
 ## Architecture
 

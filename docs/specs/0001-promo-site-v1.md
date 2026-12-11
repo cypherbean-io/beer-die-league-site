@@ -1,4 +1,4 @@
-Status: draft 2026-12-10
+Status: implemented 2026-12-11 (3f77e14)
 
 # Beer Die League promo site: v1
 
@@ -96,7 +96,9 @@ src/
   check.ts              post-build checks; any failure fails the build
   layout.ts             page shell: <head>, header, footer
   pages/                landing.ts, host.ts, docs-index.ts, doc.ts, privacy.ts, not-found.ts
-  content/              landing.ts, host.ts: copy as typed data, not Markdown
+  content/landing.ts    the landing copy as typed data, not Markdown, and the screenshot list
+                        (names and alt text) that sync's manifest reads. Shorter pages keep
+                        their copy in pages/*.ts.
   styles/site.css
 static/favicon.svg      hand-authored
 vendor/                 written only by `npm run sync`; never edited by hand
@@ -129,13 +131,17 @@ export default {
 
 Validation (`src/config.ts`) fails the build with a message naming the field:
 
-- `siteOrigin` and `appOrigin` must be bare `https:` origins: no path other than `/`, no
-  query, fragment, or userinfo. The two must differ.
-- `hostedLeague.name` is 2–60 characters of plain text. It is always rendered escaped.
+- `siteOrigin` and `appOrigin` must be bare `https:` origins: no path other than `/` (which
+  is dropped), no query, fragment, or userinfo. The two must differ.
+- `hostedLeague.name` is 2–60 characters of plain text, with no control characters. It is
+  always rendered escaped.
 - `appRepo` must match `https://github.com/<owner>/<repo>`.
+- An unknown field, at the top level or in `hostedLeague`, is refused, so a typo fails loudly.
 - Dev and test builds may override `SITE_ORIGIN` and `APP_ORIGIN` through environment
-  variables. These are non-secret, and `https://localhost[:port]` is accepted only through
-  them. `release` refuses to run if either override is set or if any origin is localhost.
+  variables. These are non-secret, and an empty value counts as unset. A localhost origin
+  (`localhost`, `*.localhost`, `127.x.x.x`, or `[::1]`, on any port) is accepted only through
+  them. `APP_ORIGIN` is refused when `hostedLeague` is `null`. `release` refuses to run if
+  either override is set or if any origin is localhost.
 
 ### 3.4 Pages and content
 
@@ -217,9 +223,11 @@ guide is for self-hosters.
   `favicon.svg`, and `assets/<name>.<hash8>.<ext>` for CSS, fonts, and PNGs.
 - **Escaping** (`src/html.ts`) is the XSS boundary:
   - Every `${}` inside `html\`` is HTML-escaped (`& < > " '`) unless it's a `SafeHtml`.
-  - Only `markdown.ts` and `html` itself produce `SafeHtml`.
-  - `href` and `src` values come only from helpers that accept same-site paths, `https:`,
-    or `mailto:`.
+  - Only `markdown.ts` (through `fromMarkdown`) and `html` itself produce `SafeHtml`;
+    `new SafeHtml` anywhere else throws.
+  - In the page templates, an `href` or `src` is either a literal or an origin that
+    `config.ts` has validated as `https:`. There is no URL helper: the post-build check
+    (item 1) fails any `href` whose scheme isn't `https:`, `http:`, or `mailto:`.
 - **Markdown** (`src/markdown.ts`) runs markdown-it with
   `{ html: false, linkify: false, typographer: false }` and the default `validateLink`
   (refuses `javascript:`, `vbscript:`, `file:`, and non-image `data:`). On top of that:
@@ -229,8 +237,9 @@ guide is for self-hosters.
     `4-create-the-league`, and ``### 2. Create `.env` `` gives `2-create-env`.
   - **Table alignment** is emitted as `class="align-right"` and similar, never as a
     `style` attribute, which the CSP would block.
-  - **Images** in a doc are allowed only as relative `screenshots/<name>.png` that exist in
-    `vendor/screenshots/`. Anything else fails the build. The docs have no images today.
+  - **Images:** any image in a doc fails the build, a synced screenshot included. The docs
+    have none today. Allowing relative `screenshots/<name>.png` files that exist in
+    `vendor/screenshots/` is deferred until a doc needs one.
 - **Link rewriting** (`src/links.ts`), for links inside vendored docs:
 
   | Source `href` | Output |
@@ -239,36 +248,56 @@ guide is for self-hosters.
   | `user-guide.md`, `user-guide.md#a` | `/docs/user-guide/`, `/docs/user-guide/#a` |
   | `install.md`, `install.md#a` | `/docs/install/`, `/docs/install/#a` |
   | Any other relative path (e.g. `../compose.yaml`) | `{appRepo}/blob/{sha}/<path resolved from docs/>`. A path that escapes the repo root fails the build. |
+  | A root-relative path (`/compose.yaml`) | the same, resolved from the repo root, as GitHub does |
   | `https:`, `http:`, `mailto:` | unchanged (the docs autolink `http://localhost:8025` and similar) |
+  | A protocol-relative URL (`//host/…`), or any other scheme | fails the build |
   | Anything `validateLink` refuses | rendered as text |
+
+  Paths are resolved before they're matched, with `%2e` read as `.` and `\` as `/`. So
+  `./install.md` and `../docs/install.md` reach the install guide, and an encoded `..`
+  can't escape the repo.
 
 - **Post-build checks** (`src/check.ts`) run on the emitted HTML with a minimal tag
   scanner. There's no HTML parser dependency; the output is ours and well-formed.
   1. Every internal `href` (`/…` or `#…`) resolves to an emitted file, and its fragment
      (if any) to an `id` on that page. This covers the landing page's `learnMore` links.
+     Any other `href` must be an absolute `https:`, `http:`, or `mailto:` URL. A relative
+     or protocol-relative one fails, and so does an `id` used twice on a page.
   2. Every page has `lang="en"`, exactly one `<h1>`, a non-empty `<title>` that is unique
      across pages, a meta description, and a canonical link.
   3. No `<script`, no `on*=` attributes, no `style=` attributes, no `<iframe`, `<form`,
      or `<object`.
-  4. Every `<img>` has a non-empty `alt`, plus `width` and `height`.
-  5. Every resource URL (`src`, `<link href>`, `url()` in CSS) is same-origin. Only `<a>`
-     may point off-site.
-  6. The `vendor/` files' SHA-256 values match `vendor/app.lock.json`, which catches hand
-     edits.
+  4. Every `<img>` has a non-empty `alt`, plus a `width` and `height` in whole pixels.
+  5. Every resource URL is same-origin: `src`, `srcset`, an `href` on anything but `<a>`
+     (`xlink:href` included), and `url()` and `@import` in CSS. Only `<a>` may point off-site.
+  6. The `vendor/` files' SHA-256 values and sizes match `vendor/app.lock.json`, which
+     catches hand edits. Every file in `vendor/` must be in the lock, and the lock's `appRepo`
+     must be `site.config.ts`'s.
+
+  The checks fail closed:
+  - A tag, character reference, or CSS escape that the scanner can't read is itself a
+    problem. So is an attribute given twice.
+  - SVG and XML files are held to items 3 and 5, and stylesheets to item 5.
+  - Fonts, PNGs, and text files can't run script and are only link targets. Any other type
+    of emitted file fails the build.
 
 ### 3.6 Sync (`npm run sync -- <sha> [--app-repo ../beer-die-league]`)
 
 **Inputs**
 
-- `<sha>` must be a full 40-character hex commit.
+- `<sha>` must be a full 40-character lowercase hex commit.
 - `--app-repo` defaults to `../beer-die-league`.
+- The checkout's `origin` remote must be `site.config.ts`'s `appRepo`, in its https or SSH
+  form. Without that, a fork's `origin/main` could pass the next check.
 - The commit must be an ancestor of `origin/main` in that checkout. Docs from unmerged
   work are refused. Run `git fetch` there first.
 
 **Reading**
 
-- Each file is read with `git -C <repo> show <sha>:<path>` through `execFile` with an
-  argument array, never a shell string.
+- Each file's mode and size are read first, with `git -C <repo> ls-tree -l <sha> -- <path>`.
+  It must be a regular file (not a symlink or a submodule) within its size limit. Only then
+  are its bytes read, with `git cat-file blob <object>`.
+- Every git call goes through `execFile` with an argument array, never a shell string.
 - It never reads the working tree, so uncommitted local edits can't leak in, and it never
   touches the network.
 
@@ -279,19 +308,20 @@ guide is for self-hosters.
 | `docs/user-guide.md`, `docs/install.md` | 512 KB | valid UTF-8 |
 | `apps/app/assets/fonts/{Barlow-Regular,Barlow-SemiBold,BarlowCondensed-Bold}.ttf` | 1 MB | TrueType signature |
 | `apps/app/assets/fonts/OFL.txt` | 64 KB | valid UTF-8 |
-| `docs/screenshots/<name>.png` (added in slice 5) | 2 MB | PNG signature, and its IHDR width and height recorded |
+| `docs/screenshots/<name>.png`, for each name in `SCREENSHOTS` (`src/content/landing.ts`) | 2 MB | PNG signature, and its IHDR width and height (each at least 1) recorded |
 
 **Behaviour**
 
 - A missing file, an oversized file, or a wrong type fails the whole sync with nothing
   written.
-- Writes are atomic: files go to a temp dir, then are renamed over `vendor/`. Vendor files
-  no longer in the manifest are removed.
+- Writes are atomic. Files go to a temp dir beside `vendor/`, the old `vendor/` is renamed
+  aside, and the temp dir is renamed into its place (the old one is restored if that
+  fails). Vendor files no longer in the manifest are gone with the old directory.
 - It writes `vendor/app.lock.json`:
   `{ appRepo, sha, commitDate, files: { "<dest>": { sha256, bytes, width?, height? } } }`.
   `commitDate` is the app commit's committer date, not the wall clock.
-- The screenshot alt text lives in the site's manifest next to each name, not in the app
-  repo.
+- The screenshot alt text lives in the site, next to each name in `SCREENSHOTS`, not in the
+  app repo. The landing page and the sync manifest share that one list.
 
 ### 3.7 App-repo prerequisite: screenshots (separate PR in `beer-die-league`)
 
@@ -316,29 +346,35 @@ contract the site relies on:
 
 **`Dockerfile`**
 
-- Stage `build`: `node:26-alpine`, `npm ci --omit=dev`, copy `src/ static/ vendor/
-  site.config.ts`, then `node src/build.ts`. Build args `SITE_ORIGIN` and `APP_ORIGIN` are
-  passed through as the test-only overrides.
+- Stage `build`: `node:26-alpine`, `npm ci --omit=dev --ignore-scripts`, copy `src/ static/
+  vendor/ site.config.ts`, then `node src/build.ts`. Build args `SITE_ORIGIN` and
+  `APP_ORIGIN` are passed through as the test-only overrides.
 - Stage `site`: `caddy:2.11-alpine`, following the app's pattern:
-  - `setcap -r /usr/bin/caddy` and a non-root `caddy` user.
+  - `setcap -r /usr/bin/caddy`, and a non-root `caddy` user that owns `/data` and `/config`.
   - `COPY Caddyfile` and `COPY --from=build dist /srv`.
-  - `ENV SITE_ORIGIN` from the build arg, defaulting to `config.siteOrigin`.
+  - `ENV SITE_ORIGIN` from the build arg. Its default is a literal copy of
+    `site.config.ts`'s `siteOrigin`, since a Docker `ARG` default can't read a file;
+    `tests/release.test.ts` fails if the two differ.
 
 **`compose.yaml`** (production, project `beer-die-league-site`)
 
-- One service, `site`, with `image: beer-die-league-site:${SITE_TAG:?}`.
+- One service, `site`, with `image: beer-die-league-site:${SITE_TAG:?}` and
+  `pull_policy: never`. The image only ever arrives through `docker load`, so a missing tag
+  fails instead of being pulled.
 - Hardened like the app: `cap_drop: [ALL]`, `no-new-privileges`, `read_only`, `tmpfs: /tmp`,
   and `net.ipv4.ip_unprivileged_port_start=0`.
 - Ports `80`, `443`, and `443/udp`. Volumes `caddy-data` and `caddy-config`.
 - `restart: unless-stopped`, and json-file logging at 10m × 5.
 - A healthcheck that fetches `$SITE_ORIGIN/` through the container's own listener, as the
-  app's does.
+  app's does (`curl --connect-to ::127.0.0.1:`). It runs every 30 seconds, since each check
+  is an access-log line, after a 120-second start period for the first ACME certificate.
 
 **`Caddyfile`**
 
 ```
 {
 	admin off
+	skip_install_trust              # the container has no trust store for Caddy's local CA
 	log default {
 		# Handler errors, and other hosts' access logs (unfiltered), can carry client addresses.
 		exclude http.log.access http.log.error
@@ -413,32 +449,49 @@ contract the site relies on:
   a response that `handle_errors` writes. So errors import the headers again, and override
   any `Cache-Control` set before the error, so a missing asset is never cached as immutable.
 
-### 3.9 Release (`npm run release -- --host <ssh-alias> [--rollback <sha>]`)
+### 3.9 Release (`npm run release -- --host <ssh-alias> [--rollback <sha12>]`)
 
 **Preconditions.** Each one refuses with a message:
 
-- The working tree is clean, the branch is `main`, and `HEAD` equals `origin/main` after a
-  fetch.
-- `npm run verify` passes.
+- The working tree is clean (no untracked files either), the branch is `main`, and `HEAD`
+  equals `origin/main` after a fetch.
+- `npm run verify` passes, and afterwards the tree is still clean at the same commit.
 - No `SITE_ORIGIN` or `APP_ORIGIN` override is set, and no configured origin is localhost.
-- `--host` matches `^[A-Za-z0-9][A-Za-z0-9._@-]*$`. A leading `-` is refused, which
-  prevents `ssh` option injection such as `-oProxyCommand=…`.
+- `--host` is an ssh_config alias or `user@host`, matching
+  `^[A-Za-z0-9][A-Za-z0-9._-]*(?:@[A-Za-z0-9][A-Za-z0-9._-]*)?$`. Each part must start with
+  a letter or digit, so `ssh` can't read it as an option (`-oProxyCommand=…`), and nothing
+  in it means anything to a shell.
 
-**Steps**
+**Steps.** `<sha12>` is the first 12 hex digits of `HEAD`.
 
-1. Run `docker build --target site -t beer-die-league-site:<sha12> .`.
+1. Build from the commit, never the working tree: pipe `git archive --format=tar <sha>`
+   into `docker build --target site --tag beer-die-league-site:<sha12> -`.
 2. Pipe `docker save` into `ssh <host> docker load`.
-3. Copy `compose.yaml` with `${SITE_TAG:?}` replaced by the literal `<sha12>`, through
-   `ssh <host> 'cat > ~/beer-die-league-site/compose.yaml'`. No env file is involved, and
-   restarts after a reboot use the same tag.
-4. Run `ssh <host> 'cd ~/beer-die-league-site && docker compose up -d --wait'`.
-5. Smoke-check `{siteOrigin}/`: expect `200` with the CSP header.
-6. Prune all but the last 3 `beer-die-league-site` images on the host.
+3. Write `git show <sha>:compose.yaml`, with `${SITE_TAG:?}` replaced by the literal
+   `<sha12>`, to `~/beer-die-league-site/compose.yaml` on the host. No env file is involved,
+   and restarts after a reboot use the same tag.
+   - Any other `$` interpolation in the template is refused. `$$` is allowed, as compose's
+     escape for a literal `$`.
+   - The file arrives through `cat > compose.yaml.new` and replaces `compose.yaml` only
+     once `sha256sum -c` matches its SHA-256. A dropped connection can't install a
+     cut-short file.
+4. Run `docker compose -f compose.yaml -p beer-die-league-site --env-file /dev/null up -d
+   --wait --wait-timeout 300` there. It uses that file alone, ignoring any override file or
+   `.env` beside it.
+5. Smoke-check `{siteOrigin}/` from the developer's machine, without following redirects:
+   expect `200` with a CSP starting `default-src 'none'`. If step 4 or 5 fails, the error
+   says how to roll back.
+6. Remove all but the 3 newest release images (12-hex tags) on the host. The image just
+   released is always kept, and other tags are left alone. The release is already live, so
+   a failure here is only a warning.
 
-All of it runs through `execFile`. The remote command strings are built only from
-constants and the hex tag.
+Every command runs through `spawn` with an argument array, never a local shell. `ssh` runs
+with `-a -x -o ClearAllForwardings=yes`, a connect timeout and keepalives, and `--` before
+the host. The remote command strings are built only from constants, the hex tag, and the
+compose file's hex SHA-256.
 
-**Rollback.** `--rollback <sha12>` runs only steps 3–5, with a tag already on the host.
+**Rollback.** `--rollback <sha12>` has the same preconditions except `verify`. It checks
+that the host has that image (`docker image inspect`), then runs steps 3–5 with it.
 
 **`docs/deploy.md`** holds the one-time VPS runbook:
 
@@ -452,20 +505,28 @@ constants and the hex tag.
 | Task | Command |
 | --- | --- |
 | Install | `npm install` |
-| Dev server | `npm run dev`: builds, watches `src/ static/ vendor/ site.config.ts`, and serves `dist/` at `http://127.0.0.1:4321` with `node:http` (Caddy's headers are tested in the stack, not here) |
+| Dev server | `npm run dev` (`scripts/dev.ts`): builds, watches `src/ static/ vendor/ site.config.ts`, and serves `dist/` at `http://127.0.0.1:4321` with `node:http` (Caddy's headers are tested in the stack, not here) |
 | Sync | `npm run sync -- <sha>` |
-| Test (all) | `npm test` (`node --test tests/`) |
+| Test (all) | `npm test` (`node --test "tests/*.test.ts"`, which leaves out `tests/stack/`, since those tests need the running stack) |
 | Test (single file) | `node --test tests/<file>.test.ts` |
 | Format | `npm run format` / check: `npm run lint` (`prettier --check .`) |
-| Typecheck | `npm run typecheck` (`tsc --noEmit`, `strict`, `erasableSyntaxOnly`, `allowImportingTsExtensions`) |
-| Build | `npm run build` |
-| Stack | `npm run stack -- up -d --wait`: compose project `beer-die-league-site-test`, built with `SITE_ORIGIN=https://localhost:8443`, on `127.0.0.1:8080` and `127.0.0.1:8443`, so it never collides with the app's test stack on 80/443 |
-| Test (stack) | `npm run test:stack` (trusts Caddy's local root CA, copied out of the container, through `NODE_EXTRA_CA_CERTS`) |
-| E2E | `npm run e2e`: Playwright in the `e2e` service (`network_mode: service:site`) |
-| Verify | `npm run verify`: typecheck, lint, test, then build the stack, bring it up, test:stack, e2e, and tear it down |
+| Typecheck | `npm run typecheck` (`tsc -p .`, then `tsc -p e2e`, which adds the DOM types; `noEmit`, `strict`, `erasableSyntaxOnly`, `allowImportingTsExtensions`) |
+| Build | `npm run build` (`node src/build.ts [--out <dir>]`) |
+| Stack | `npm run stack -- up -d --build --wait` (`npm run stack` is `docker compose -f compose.test.yaml`): compose project `beer-die-league-site-test`, built with `SITE_ORIGIN=https://localhost:8443` and `APP_ORIGIN=https://app.localhost`, on `127.0.0.1:8080` and `127.0.0.1:8443`, so it never collides with the app's test stack on 80/443 |
+| Test (stack) | `npm run test:stack` (`scripts/stack.ts`: trusts Caddy's local root CA, copied out of the container, through `NODE_EXTRA_CA_CERTS`) |
+| E2E | `npm run e2e`: Playwright in the `e2e` service (`network_mode: service:site`), which waits for the site to be healthy and starts it if it isn't up |
+| Verify | `npm run verify`: typecheck, lint, test, then build the stack, bring it up, test:stack, e2e, and tear it down even if a step failed |
 
-The dev server resolves every request path inside `dist/` and returns 404 for anything
-outside it.
+The dev server:
+- Decodes each request path and resolves it inside `dist/`. It returns 404 for anything
+  outside `dist/`, including through a symlink, and for anything that names no file, with
+  the 404 page as the body.
+- Answers only `GET` and `HEAD` (405 otherwise). It redirects a directory without its
+  trailing slash, as Caddy does, and sends every response with `Cache-Control: no-store`.
+- Runs each rebuild as a new `node src/build.ts` process. Changes are debounced and
+  builds never overlap. A failed build writes nothing, so `dist/` keeps the last good one.
+- Watches the checkout root as well as the source directories, so it keeps watching
+  `vendor/` after `npm run sync` swaps it in with a rename.
 
 ### 3.11 Alternatives rejected
 
@@ -498,6 +559,7 @@ outside it.
 5. **Pages:** landing (with screenshots added to the sync manifest), host, privacy,
    docs index, styles and fonts, `check.ts` item 4, and Playwright plus axe.
 6. **Release:** `release.ts` and `docs/deploy.md`.
+7. **Dev server:** `dev.ts` and its tests (§3.10, §5.1). Slices 1–6 had left it out.
 
 ## 4. Security & privacy
 
@@ -515,9 +577,10 @@ outside it.
 1. **App repo → site (vendored content).** Treated as untrusted input, because a bad
    merge to the app's docs must not turn into script on the site.
    - `html: false`, and link schemes go through `validateLink`.
-   - Images are allowed only from the synced manifest.
+   - No doc may show an image (§3.5).
    - Size limits and type signatures apply to every file.
-   - Only commits reachable from `origin/main` are accepted.
+   - Only commits reachable from `origin/main` are accepted, in a checkout whose `origin`
+     is `appRepo`.
    - Lockfile hashes are checked at build time.
    - Backstop: the CSP has no `script-src`, so `default-src 'none'` blocks all script
      even if escaping fails.
@@ -529,7 +592,8 @@ outside it.
    - SSH with the operator's own keys.
    - No repo credential or source code on the VPS.
    - The `--host` value is validated, and remote commands are built from constants plus a
-     hex tag.
+     hex tag or a hex digest.
+   - `ssh` never forwards the agent, X11, or ports to the host.
 4. **Site → app.** Links only, across different origins.
    - The app's session cookie is host-only (`apps/api/src/auth/middleware.ts`: `httpOnly`,
      `secure`, `SameSite=Lax`, `path: '/api'`, no `domain`), so the site never receives it.
@@ -542,7 +606,7 @@ outside it.
 
 - A second public VPS exposing SSH, 80, and 443. Mitigated by the `docs/deploy.md` runbook
   (key-only SSH, a firewall) and a container with no capabilities.
-- Five new dev dependencies and one runtime build dependency, all pinned in
+- Six new dev dependencies and one runtime build dependency, all pinned in
   `package-lock.json`. None ships to visitors, because the output is static HTML, CSS,
   fonts, and images.
 
@@ -605,8 +669,8 @@ and no real time. Stack and E2E tests talk only to local containers.
 
 - Raw `<script>` and `<img onerror>` in the source render as escaped text.
 - An aligned table emits a class, not a `style` attribute.
-- An image that isn't a synced screenshot fails the build.
-- A remote image fails the build.
+- An image that isn't a synced screenshot fails the build, and so does a remote image. (Every
+  image does for now; §3.5.)
 
 **Sync** (against a fixture git repo created in a temp dir, with no network)
 
@@ -624,7 +688,16 @@ and no real time. Stack and E2E tests talk only to local containers.
 - The same bytes give the same name, and changed bytes give a new name.
 - CSS `url()` references are rewritten to the fingerprinted names.
 
-**Dev server:** `/../package.json` and percent-encoded traversal both return 404.
+**Dev server**
+
+- `/../package.json`, percent-encoded traversal, and a symlink that leads out of `dist/`
+  all return 404.
+- A missing file gets the 404 page with status 404, and a method other than `GET` or
+  `HEAD` gets 405.
+- A directory without its slash redirects, and `//docs` redirects to `/docs/`, never off-site.
+- A burst of changes gives one build, and a change during a build gives exactly one more.
+- A change to `src/`, `static/`, or `site.config.ts` triggers a rebuild, and so does one in
+  `vendor/` after sync replaces it with a rename.
 
 **Release (pure parts)**
 
@@ -638,8 +711,9 @@ and no real time. Stack and E2E tests talk only to local containers.
 
 - Building twice gives a byte-identical `dist/`.
 - Every page in §2 is emitted, and `sitemap.xml` lists exactly those pages, excluding 404.
-- Each `check.ts` rule has a fixture page that violates it and fails the build with a
-  message naming the page:
+- Each `check.ts` rule has a fixture page that violates it. Most are checked against
+  `checkSite` in `tests/check.test.ts`, and the build tests show that any such problem
+  fails the build, names the page, and writes nothing. The cases:
   - a broken internal link
   - a missing anchor, including a landing `learnMore` that points at a removed user-guide
     heading
@@ -682,6 +756,10 @@ and no real time. Stack and E2E tests talk only to local containers.
 
 **Container hardening:** `docker inspect` shows no added capabilities, `ReadonlyRootfs:
 true`, a non-root `User`, and `no-new-privileges`.
+
+**Production compose file:** `compose.yaml`, rendered as `release` renders it and read
+back through `docker compose config`, keeps the same hardening. It has its own project,
+`pull_policy: never`, the three ports, the 10 MB × 5 log rotation, and the healthcheck.
 
 ### 5.4 E2E (`e2e/*.spec.ts`, Playwright + axe, in Docker)
 
