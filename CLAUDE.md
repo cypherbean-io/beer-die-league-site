@@ -28,8 +28,9 @@ web version of the app for users.
 | E2E | `npm run e2e`: Playwright plus axe (`e2e/*.spec.ts`) in the stack's `e2e` service, at 390×844 and 1280×800; starts the site if it isn't up |
 | Verify | `npm run verify`: typecheck, lint, test, then build the image, bring the test stack up, run `test:stack` and `e2e`, then down |
 
-Prefer running a single test file over the whole suite while iterating. `SPEC.md` is the
-design; §3.12 lists the delivery slices.
+Prefer running a single test file over the whole suite while iterating. The v1 design is
+archived at `docs/specs/0001-promo-site-v1.md`; the `SPEC §…` references in code comments
+point to it. A new `SPEC.md` at the root holds only work in flight (`docs/specs/README.md`).
 
 ## Architecture
 
