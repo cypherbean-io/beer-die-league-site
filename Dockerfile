@@ -23,9 +23,9 @@ RUN setcap -r /usr/bin/caddy \
   && addgroup -S caddy && adduser -S -G caddy caddy && chown -R caddy:caddy /data /config
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
-# The Caddyfile's site address. Required for now: defaulting it to site.config.ts's siteOrigin
-# comes with release.
-ARG SITE_ORIGIN
-RUN test -n "$SITE_ORIGIN" || { echo 'the SITE_ORIGIN build arg is required' >&2; exit 1; }
+# The Caddyfile's site address. compose.test.yaml sets it to the test stack's origin; a release
+# builds with no args, so it is site.config.ts's siteOrigin, which tests/release.test.ts holds
+# this default to. Change the two together.
+ARG SITE_ORIGIN=https://example.com
 ENV SITE_ORIGIN=$SITE_ORIGIN
 USER caddy

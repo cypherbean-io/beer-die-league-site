@@ -1,0 +1,48 @@
+# Production (SPEC §3.8): the site's one service, on its own VPS. Nothing here is run from this
+# checkout. `npm run release` writes this file to ~/beer-die-league-site/ on the host, with the
+# image line's SITE_TAG replaced by the released image's literal tag, so the host needs no env
+# file, and a reboot restarts the same image. docs/deploy.md is the host's runbook.
+#
+# compose.test.yaml is the test stack's variant, which `npm run verify` runs.
+name: beer-die-league-site
+
+services:
+  site:
+    image: beer-die-league-site:${SITE_TAG:?}
+    # The image only ever arrives through `docker load`; a missing tag must fail, not be pulled.
+    pull_policy: never
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    tmpfs: [/tmp]
+    # Lets Caddy, unprivileged and without capabilities, bind ports 80 and 443.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    # The redacted access log (SPEC §4.4), as JSON lines, rotated by Docker.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+    # A request to the site itself, so it passes only once the certificate is in place. Each one
+    # is an access log line, so after the start period it runs every 30 seconds, not every 2.
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsSk -o /dev/null --connect-to ::127.0.0.1: "$$SITE_ORIGIN/"']
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      # Long enough for the first certificate over ACME.
+      start_period: 120s
+      start_interval: 2s
+
+volumes:
+  caddy-data:
+  caddy-config:

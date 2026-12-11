@@ -23,6 +23,7 @@ web version of the app for users.
 | Build | `npm run build` → `dist/`; `node src/build.ts --out <dir>` writes elsewhere |
 | Sync | `npm run sync -- <sha> [--app-repo ../beer-die-league]` rewrites `vendor/`; the SHA must be on the app checkout's `origin/main` |
 | Stack | `npm run stack -- up -d --build --wait`, then `npm run stack -- down` (Caddy on `https://localhost:8443`) |
+| Release | `npm run release -- --host <ssh-alias> [--rollback <sha12>]` (`scripts/release.ts`); runs `verify` first. VPS runbook: `docs/deploy.md` |
 | Test (stack) | `npm run test:stack` with the stack up (`scripts/stack.ts`: trusts Caddy's local CA, runs `tests/stack/*.test.ts`) |
 | E2E | `npm run e2e`: Playwright plus axe (`e2e/*.spec.ts`) in the stack's `e2e` service, at 390×844 and 1280×800; starts the site if it isn't up |
 | Verify | `npm run verify`: typecheck, lint, test, then build the image, bring the test stack up, run `test:stack` and `e2e`, then down |
@@ -80,8 +81,11 @@ design; §3.12 lists the delivery slices.
 
 - `site.config.ts` rejects localhost origins. Dev and test builds set the non-secret
   `SITE_ORIGIN` / `APP_ORIGIN` env vars instead; an empty value counts as unset.
-- The Docker `site` stage requires the `SITE_ORIGIN` build arg until release (slice 6)
-  supplies `config.siteOrigin` as its default.
+- The Dockerfile's `site` stage defaults `SITE_ORIGIN` to a literal copy of `site.config.ts`'s
+  `siteOrigin`, since a Docker `ARG` default can't read a file. Change the two together;
+  `tests/release.test.ts` fails if they differ.
+- `npm run release` builds from `git archive <sha>` and ships `git show <sha>:compose.yaml`,
+  never the working tree, so an uncommitted fix is never released.
 - `npm test` globs `tests/*.test.ts` only, so the stack tests in `tests/stack/` and the E2E
   specs in `e2e/` stay out of it: both need the running stack. `compose.test.yaml` mounts the
   stack tests' probes (dotfiles, and a stylesheet and font under `/srv/assets/`), which
